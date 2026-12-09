@@ -1,0 +1,22 @@
+{
+  "name": "solana-longtail-radar",
+  "version": "1.0.0",
+  "description": "Fixture-backed Solana liquid-staking exit-cost research API",
+  "scripts": {
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "build": "tsc",
+    "start": "node dist/src/server.js",
+    "cli": "node dist/src/cli.js"
+  },
+  "type": "module",
+  "dependencies": {
+    "canonicalize": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
