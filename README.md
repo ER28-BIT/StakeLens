@@ -131,3 +131,34 @@ queries Solana devnet for the matching memo and USDC transfer. It verifies the
 buyer, seller, mint and exact amount against the transaction and the token
 balance changes. The command needs a network connection to devnet. It does not
 require a wallet, CoinGecko key, running StakeLens server, or new payment.
+
+## Buyer agent: apply an exit-cost limit
+
+With the paid CLI configured as above, ask it to assess a $10,000 JitoSOL
+exit against a maximum estimated exit cost of 20 basis points:
+
+```sh
+npm run cli:paid -- J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn 10000 http://127.0.0.1:3000 --max-exit-bps 20
+```
+
+The buyer accepts only the configured single-payee 0.01 devnet USDC charge.
+It verifies the signed report, assessment memo, and exact settled USDC
+transfer before returning `within_limit` or `hold_for_review`. The output
+includes the position, market price, estimated proceeds, limit, calculated
+cost, sources, signed receipt, and settlement link. The agent never submits
+a swap. In live mode, CoinGecko supplies the market price used to size the
+position, and Raydium supplies the estimated proceeds for that size.
+
+Run the same command with the same `STAKELENS_PAYMENT_RETRY_FILE` after a
+server restart to recompute the decision from the original report and receipt
+without a second charge.
+
+![Buyer agent flags a verified quote above its 20 bps limit](docs/demo/agent-decision.jpg)
+
+[Recorded decision and signed report bundle](docs/demo/decision-rehearsal.json).
+In the recorded run, the buyer used CoinGecko's public GeckoTerminal feed
+and Raydium to assess a $10,000 position. The estimated exit cost was
+31.88 bps against a 20 bps limit, so it returned `hold_for_review`. The
+separate Analyst check used the authenticated CoinGecko API. The receipt
+signs the report and payment terms. The buyer computes the decision from
+that verified report.
