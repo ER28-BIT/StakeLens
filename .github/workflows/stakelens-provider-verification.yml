@@ -1,0 +1,270 @@
+name: StakeLens provider verification without checkout
+on:
+  push:
+    branches: [coingecko-access-check]
+    paths: ['.github/workflows/stakelens-provider-verification.yml']
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+        shell: bash
+        run: |
+          cd "$(mktemp -d)"
+          printf '{"type":"module"}' > package.json
+          npm install --no-audit --no-fund canonicalize@5.1.0
+          cat > assessment.js <<'END_ASSESSMENT'
+          import { createHash } from 'node:crypto';
+          import canonicalize from 'canonicalize';
+          export class InputError extends Error {
+          }
+          const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+          export function isSolanaMint(mint) {
+              if (mint.length === 0 || mint.length > 44)
+                  return false;
+              let value = 0n;
+              for (const character of mint) {
+                  const digit = BASE58.indexOf(character);
+                  if (digit < 0)
+                      return false;
+                  value = value * 58n + BigInt(digit);
+              }
+              let bytes = 0;
+              while (value > 0n) {
+                  bytes++;
+                  value >>= 8n;
+              }
+              return bytes + (mint.match(/^1*/)?.[0].length ?? 0) === 32;
+          }
+          export function parsePositionUsd(value) {
+              if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) {
+                  throw new InputError('positionUsd must be a positive finite USD amount');
+              }
+              const amount = Number(value);
+              if (!Number.isFinite(amount) || amount <= 0) {
+                  throw new InputError('positionUsd must be a positive finite USD amount');
+              }
+              return amount;
+          }
+          export function digestReport(report) {
+              const canonical = canonicalize(report);
+              if (canonical === undefined)
+                  throw new Error('Report is not JSON');
+              return createHash('sha256').update(canonical, 'utf8').digest('hex');
+          }
+          export async function assess(mint, positionUsd, assetPoolProvider, quoteProvider) {
+              if (!isSolanaMint(mint))
+                  throw new InputError('mint must be a valid base58-encoded 32-byte Solana address');
+              if (!Number.isFinite(positionUsd) || positionUsd <= 0) {
+                  throw new InputError('positionUsd must be a positive finite USD amount');
+              }
+              const market = await assetPoolProvider.findAssetAndPool(mint);
+              if (!market)
+                  throw new InputError('unsupported asset');
+              const quote = await quoteProvider.quote(market.asset, market.pool, positionUsd);
+              const exitCostUsd = positionUsd - quote.proceedsUsd;
+              const report = {
+                  tokenMint: mint,
+                  positionUsd,
+                  quoteTimestamp: quote.timestamp,
+                  estimatedProceedsUsd: quote.proceedsUsd,
+                  estimatedExitCostUsd: exitCostUsd,
+                  estimatedExitCostBps: (exitCostUsd / positionUsd) * 10_000,
+                  market,
+                  quote: { source: quote.source, inputs: quote.inputs },
+              };
+              return {
+                  report,
+                  receipt: { canonicalization: 'RFC 8785', algorithm: 'SHA-256', digest: digestReport(report) },
+              };
+          }
+          END_ASSESSMENT
+          cat > fixtures.js <<'END_FIXTURES'
+          export const JITOSOL_MINT = 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn';
+          export const fixtureAssetPoolProvider = {
+              async findAssetAndPool(mint) {
+                  if (mint !== JITOSOL_MINT)
+                      return null;
+                  return {
+                      asset: { mint, symbol: 'JitoSOL', priceUsd: 100 },
+                      pool: { name: 'Example JitoSOL/USDC pool', pair: 'JitoSOL/USDC' },
+                      source: 'local fixture (not CoinGecko or live market data)',
+                  };
+              },
+          };
+          export const fixtureQuoteProvider = {
+              async quote(_asset, _pool, positionUsd) {
+                  const proceedsPerUsd = 0.99;
+                  return {
+                      timestamp: new Date().toISOString(),
+                      proceedsUsd: positionUsd * proceedsPerUsd,
+                      source: 'local fixture (not a live execution quote)',
+                      inputs: { positionUsd, proceedsPerUsd, feesIncluded: true },
+                  };
+              },
+          };
+          END_FIXTURES
+          cat > api.js <<'END_API'
+          import { createServer } from 'node:http';
+          import { assess, InputError, parsePositionUsd } from './assessment.js';
+          import { fixtureAssetPoolProvider, fixtureQuoteProvider } from './fixtures.js';
+          import { UpstreamError } from './live-providers.js';
+          export function createApiServer(payment, providers = {
+              market: fixtureAssetPoolProvider, quote: fixtureQuoteProvider,
+          }) {
+              return createServer(async (request, response) => {
+                  response.setHeader('content-type', 'application/json; charset=utf-8');
+                  response.setHeader('cache-control', 'no-store');
+                  const url = new URL(request.url ?? '/', 'http://localhost');
+                  if (request.method !== 'GET' || url.pathname !== '/assessment') {
+                      response.writeHead(404).end(JSON.stringify({ error: 'not found' }));
+                      return;
+                  }
+                  try {
+                      const mints = url.searchParams.getAll('mint');
+                      const positions = url.searchParams.getAll('positionUsd');
+                      if (mints.length !== 1)
+                          throw new InputError('provide exactly one mint');
+                      if (positions.length !== 1)
+                          throw new InputError('provide exactly one positionUsd');
+                      const positionUsd = parsePositionUsd(positions[0]);
+                      const result = await assess(mints[0], positionUsd, providers.market, providers.quote);
+                      if (!payment) {
+                          response.writeHead(200).end(JSON.stringify(result));
+                          return;
+                      }
+                      const paymentReceipt = await payment(request, response, mints[0], positionUsd, result.receipt.digest);
+                      if (paymentReceipt)
+                          response.writeHead(200).end(JSON.stringify({ ...result, paymentReceipt }));
+                  }
+                  catch (error) {
+                      const isInputError = error instanceof InputError;
+                      const isUpstreamError = error instanceof UpstreamError;
+                      response.writeHead(isInputError ? 400 : isUpstreamError ? 502 : 500).end(JSON.stringify({
+                          error: isInputError || isUpstreamError ? error.message : 'internal server error',
+                      }));
+                  }
+              });
+          }
+          END_API
+          cat > live-providers.js <<'END_LIVE_PROVIDERS'
+          import { InputError, isSolanaMint } from './assessment.js';
+          import { JITOSOL_MINT } from './fixtures.js';
+          const COINGECKO = 'https://pro-api.coingecko.com/api/v3';
+          const RAYDIUM = 'https://transaction-v1.raydium.io/compute/swap-base-in';
+          const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+          const JITOSOL_SCALE = 1e9;
+          const USDC_SCALE = 1e6;
+          const SLIPPAGE_BPS = 50;
+          export class UpstreamError extends Error {
+          }
+          async function fetchJson(url, source, fetcher, headers) {
+              try {
+                  const response = await fetcher(url, { headers, signal: AbortSignal.timeout(10_000), redirect: 'error' });
+                  if (!response.ok)
+                      throw new Error('HTTP ' + response.status);
+                  return await response.json();
+              }
+              catch {
+                  throw new UpstreamError(source + ' request failed');
+              }
+          }
+          export function coinGeckoProvider(key, fetcher = fetch) {
+              return {
+                  async findAssetAndPool(mint) {
+                      if (mint !== JITOSOL_MINT)
+                          return null;
+                      const priceUrl = COINGECKO + '/onchain/simple/networks/solana/token_price/' + mint;
+                      const poolsUrl = COINGECKO + '/onchain/networks/solana/tokens/' + mint + '/pools';
+                      const headers = { 'x-cg-pro-api-key': key };
+                      const [price, pools] = await Promise.all([
+                          fetchJson(priceUrl, 'CoinGecko price', fetcher, headers),
+                          fetchJson(poolsUrl, 'CoinGecko pools', fetcher, headers),
+                      ]);
+                      const rawPrice = price?.data?.attributes?.token_prices?.[mint];
+                      const priceUsd = typeof rawPrice === 'string' ? Number(rawPrice) : NaN;
+                      const topPool = pools?.data?.[0]?.attributes;
+                      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || typeof topPool?.name !== 'string' ||
+                          typeof topPool.address !== 'string' || !isSolanaMint(topPool.address)) {
+                          throw new UpstreamError('CoinGecko did not return usable JitoSOL market data');
+                      }
+                      return {
+                          asset: { mint, symbol: 'JitoSOL', priceUsd },
+                          pool: { name: topPool.name, pair: topPool.name, address: topPool.address },
+                          source: 'CoinGecko Onchain API (market context)',
+                          observedAt: new Date().toISOString(),
+                          endpoints: [priceUrl, poolsUrl],
+                      };
+                  },
+              };
+          }
+          function atomic(value) {
+              return typeof value === 'string' && /^\d{1,20}$/.test(value) && BigInt(value) <= 2n ** 64n - 1n;
+          }
+          export function raydiumProvider(fetcher = fetch) {
+              return {
+                  async quote(asset, _pool, positionUsd) {
+                      const units = Math.floor(positionUsd / asset.priceUsd * JITOSOL_SCALE);
+                      if (!Number.isSafeInteger(units) || units < 1) {
+                          throw new InputError('positionUsd is outside the supported JitoSOL quote size');
+                      }
+                      const inputAmountAtomic = String(units);
+                      const url = new URL(RAYDIUM);
+                      url.search = new URLSearchParams({
+                          inputMint: asset.mint, outputMint: USDC_MINT, amount: inputAmountAtomic,
+                          slippageBps: String(SLIPPAGE_BPS), txVersion: 'V0',
+                      }).toString();
+                      const response = await fetchJson(url.href, 'Raydium quote', fetcher);
+                      const data = response?.data;
+                      if (response?.success !== true || typeof response.id !== 'string' ||
+                          data?.swapType !== 'BaseIn' || data.inputMint !== asset.mint ||
+                          data.outputMint !== USDC_MINT || data.inputAmount !== inputAmountAtomic ||
+                          data.slippageBps !== SLIPPAGE_BPS || !atomic(data.outputAmount) ||
+                          !atomic(data.otherAmountThreshold) || Number(data.outputAmount) > Number.MAX_SAFE_INTEGER ||
+                          BigInt(data.otherAmountThreshold) > BigInt(data.outputAmount) || BigInt(data.outputAmount) === 0n ||
+                          !Array.isArray(data.routePlan) || !data.routePlan.length ||
+                          !data.routePlan.every(hop => typeof hop?.poolId === 'string' && isSolanaMint(hop.poolId))) {
+                          throw new UpstreamError('Raydium did not return a usable quote for the requested size');
+                      }
+                      return {
+                          timestamp: new Date().toISOString(),
+                          proceedsUsd: Number(data.outputAmount) / USDC_SCALE,
+                          source: 'Raydium Trade API (Solana mainnet ExactIn quote)',
+                          inputs: {
+                              positionUsd, inputMint: asset.mint, outputMint: USDC_MINT, inputAmountAtomic,
+                              outputAmountAtomic: data.outputAmount, minimumOutputAtomic: data.otherAmountThreshold,
+                              slippageBps: SLIPPAGE_BPS, feesIncluded: true, networkFeesIncluded: false,
+                              routePoolAddresses: data.routePlan.map(hop => hop.poolId), quoteId: response.id,
+                          },
+                      };
+                  },
+              };
+          }
+          END_LIVE_PROVIDERS
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { once } from 'node:events';
+          import { createApiServer } from './api.js';
+          import { digestReport } from './assessment.js';
+          import { coinGeckoProvider, raydiumProvider } from './live-providers.js';
+          import { JITOSOL_MINT } from './fixtures.js';
+          assert.ok(process.env.COINGECKO_API_KEY, 'Missing CoinGecko key');
+          const server = createApiServer(undefined, { market: coinGeckoProvider(process.env.COINGECKO_API_KEY), quote: raydiumProvider() }).listen(0,'127.0.0.1');
+          try {
+            await once(server, 'listening');
+            let previous = 0n;
+            for (const size of [1000, 10000]) {
+              const res = await fetch('http://127.0.0.1:' + server.address().port + '/assessment?mint=' + JITOSOL_MINT + '&positionUsd=' + size);
+              const { report, receipt, error } = await res.json();
+              assert.equal(res.status, 200, error);
+              assert.equal(receipt.digest, digestReport(report));
+              const units = BigInt(report.quote.inputs.inputAmountAtomic);
+              assert.ok(units > previous);
+              previous = units;
+              console.log(JSON.stringify({ size, marketPriceUsd: report.market.asset.priceUsd, proceedsUsd: report.estimatedProceedsUsd, receiptVerified: true }));
+            }
+          } finally { server.close(); }
+          JS

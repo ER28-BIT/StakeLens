@@ -1,0 +1,29 @@
+name: CoinGecko JitoSOL smoke test
+on:
+  push:
+    branches: [coingecko-access-check]
+    paths: ['.github/workflows/coingecko-smoke.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  jitosol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check Analyst API access and JitoSOL price
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+        shell: bash
+        run: |
+          : "${COINGECKO_API_KEY:?Repository secret COINGECKO_API_KEY is missing}"
+          mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn
+          url="https://pro-api.coingecko.com/api/v3/onchain/simple/networks/solana/token_price/$mint"
+          status=$(printf 'x-cg-pro-api-key: %s\n' "$COINGECKO_API_KEY" |
+            curl --silent --show-error --max-time 25 --header @- \
+              --output "$RUNNER_TEMP/jitosol.json" --write-out '%{http_code}' "$url")
+          echo "CoinGecko JitoSOL endpoint returned HTTP $status."
+          test "$status" = 200
+          jq -er --arg mint "$mint" '
+            .data.attributes.token_prices[$mint] | tonumber |
+            select(. > 0) | "Verified live JitoSOL USD price: \(.)"
+          ' "$RUNNER_TEMP/jitosol.json"
