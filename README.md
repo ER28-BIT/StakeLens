@@ -1,6 +1,6 @@
 # Solana Longtail Radar — StakeLens
 
-StakeLens is a fixture-backed research API that estimates the cost of exiting a USD-sized position in a Solana liquid-staking token. It is not a live quote or trading advice. The only supported asset is JitoSOL, mint `J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn`. Its price ($100), pool, and execution quote are **invented local fixtures**, not CoinGecko or live market data.
+StakeLens is a research API that estimates the cost of exiting a USD-sized position in a Solana liquid-staking token. It is not a live quote or trading advice. The only supported asset is JitoSOL, mint `J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn`. In default fixture mode, its price ($100), pool, and execution quote are **invented local fixtures**, not CoinGecko or live market data.
 
 The fixture quote multiplies the requested USD value by 0.99. The resulting proceeds **include fees**; do not subtract them again. Exit cost is `positionUsd - estimatedProceedsUsd`, and basis points are `exitCostUsd / positionUsd * 10,000`. The response records the market and quote sources and their inputs. The quote timestamp is when the fixture was evaluated, not a market-data timestamp. The constant ratio is illustrative and does not model real liquidity or changing price impact.
 
@@ -28,9 +28,23 @@ The API accepts exactly one base58-encoded 32-byte `mint` and one positive finit
 
 The response contains a `report` and a separate `receipt`. The receipt is the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of the report canonicalized using RFC 8785 JSON Canonicalization. The CLI independently recomputes it and exits nonzero on verification failure. This is an **integrity check**, not proof of identity, authenticity, payment, or the accuracy of the underlying data.
 
-## Next milestone
+## Live market and quote mode
 
-Replace the fixture asset/pool provider with a live CoinGecko adapter and the fixture quote provider with a dedicated size-specific execution-quote adapter, then link one Solana devnet x402 v2 payment to the report receipt. [Measure-2wice/time-lock](https://github.com/Measure-2wice/time-lock) is the planned integration for scheduled disclosure. There are no cross-repository dependencies in this milestone; live integrations, payments, NFT minting, Timelock implementation, dashboards, and partner integrations are deferred.
+Set `STAKELENS_DATA_MODE=live` and inject `COINGECKO_API_KEY` into the server
+environment, then run `npm start`. Fixture mode is the default and works offline.
+
+The report shows the live JitoSOL USD mark and a top pool from CoinGecko's
+Onchain API, with endpoint URLs and fetch time. The market pool is context.
+Raydium chooses the execution route independently. StakeLens divides the
+requested USD value by CoinGecko's mark, rounds down to JitoSOL atomic units,
+and requests an ExactIn mainnet JitoSOL-to-USDC quote from Raydium.
+
+Estimated proceeds use Raydium's expected output and assume USDC is worth
+USD 1. Pool fees are included in that output. Solana gas and priority fees are
+excluded. The report separately exposes the minimum output at 50 bps slippage,
+the quote fetch time, and the route pool addresses. A negative estimated cost
+means the quote exceeds the CoinGecko mark for the requested position.
+Live-mode provider errors return HTTP 502. No swap is submitted.
 
 ## x402 v2 devnet demonstration
 
@@ -38,7 +52,7 @@ The default local fixture flow remains available. Configure the optional paywall
 for a disposable devnet buyer and a devnet seller wallet with an existing USDC
 associated token account. The buyer needs at least 0.01 devnet USDC from the
 Circle faucet. The public x402 facilitator sponsors transaction fees. The demo
-charges 0.01 devnet USDC per assessment; the report still uses fixture data.
+charges 0.01 devnet USDC per assessment; the report uses the selected data mode.
 
 Generate a separate application signing key in a private directory outside the
 checkout, and distribute only its public key to the buyer:

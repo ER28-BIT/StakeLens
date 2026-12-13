@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createApiServer } from './api.js';
 import { isSolanaMint } from './assessment.js';
 import { createDevnetPayment } from './payment.js';
+import { coinGeckoProvider, raydiumProvider } from './live-providers.js';
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
@@ -18,6 +19,12 @@ if (payTo !== undefined || keyFile !== undefined) {
   payment = await createDevnetPayment(payTo, key, `http://127.0.0.1:${port}`);
 }
 
-createApiServer(payment).listen(port, '127.0.0.1', () => {
+const mode = process.env.STAKELENS_DATA_MODE ?? 'fixture';
+if (mode !== 'fixture' && mode !== 'live') throw new Error('STAKELENS_DATA_MODE must be fixture or live');
+const coinGeckoKey = process.env.COINGECKO_API_KEY?.trim();
+if (mode === 'live' && !coinGeckoKey) throw new Error('COINGECKO_API_KEY is required in live mode');
+const providers = mode === 'live' ? { market: coinGeckoProvider(coinGeckoKey!), quote: raydiumProvider() } : undefined;
+
+createApiServer(payment, providers).listen(port, '127.0.0.1', () => {
   console.log(`StakeLens listening on http://127.0.0.1:${port}`);
 });

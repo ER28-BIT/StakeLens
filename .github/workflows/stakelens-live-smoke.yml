@@ -1,0 +1,49 @@
+name: StakeLens live provider smoke test
+on:
+  push:
+    branches: [issue-5-live-providers]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  assessment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - name: Verify two live assessment sizes and receipt digests
+        env:
+          STAKELENS_DATA_MODE: live
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+        run: |
+          npm start &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..15}; do
+            if curl --silent --output /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { digestReport } from './dist/src/assessment.js';
+          const mint = 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn';
+          let previousInput = 0n;
+          for (const size of [1000, 10000]) {
+            const response = await fetch(`http://127.0.0.1:3000/assessment?mint=${mint}&positionUsd=${size}`);
+            const { report, receipt, error } = await response.json();
+            assert.equal(response.status, 200, error);
+            assert.ok(report.market.source.startsWith('CoinGecko'));
+            assert.ok(report.quote.source.startsWith('Raydium'));
+            assert.equal(report.positionUsd, size);
+            const input = BigInt(report.quote.inputs.inputAmountAtomic);
+            assert.ok(input > previousInput);
+            previousInput = input;
+            assert.equal(receipt.digest, digestReport(report));
+            console.log({ size, markUsd: report.market.asset.priceUsd, proceedsUsd: report.estimatedProceedsUsd });
+          }
+          JS
