@@ -2,7 +2,8 @@ import { createPublicKey, verify } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import canonicalize from 'canonicalize';
 import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
-import { decodePaymentResponseHeader } from '@x402/core/http';
+import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
+import type { PaymentRequirements } from '@x402/core/types';
 import { x402Client, wrapFetchWithPayment } from '@x402/fetch';
 import { ExactSvmScheme } from '@x402/svm/exact/client';
 import { digestReport, parsePositionUsd } from './assessment.js';
@@ -23,11 +24,14 @@ async function main() {
   url.searchParams.set('mint', mint);
   url.searchParams.set('positionUsd', String(positionUsd));
   const client = new x402Client().register(network, new ExactSvmScheme(signer));
-  client.registerPolicy((version, requirements) => requirements.filter(requirement =>
+  const acceptsTerms = (version: number, requirement: PaymentRequirements) =>
     version === 2 && requirement.network === network && requirement.scheme === 'exact' &&
     requirement.asset === asset && requirement.amount === amount && requirement.payTo === payTo &&
-    requirement.extra.memo === assessmentMemo(mint, positionUsd),
-  ));
+    requirement.extra.memo === assessmentMemo(mint, positionUsd) &&
+    typeof requirement.extra.feePayer === 'string' &&
+    // Only the single-payee terms emitted by StakeLens may reach the signer.
+    Object.keys(requirement.extra).every(key => key === 'memo' || key === 'feePayer');
+  client.registerPolicy((version, requirements) => requirements.filter(requirement => acceptsTerms(version, requirement)));
   const retryFile = process.env.STAKELENS_PAYMENT_RETRY_FILE;
   const options = { signal: AbortSignal.timeout(60_000) };
   let response: Response;
@@ -35,6 +39,10 @@ async function main() {
     const saved = JSON.parse(readFileSync(retryFile, 'utf8'));
     if (saved.url !== url.href || typeof saved.authorization !== 'string') {
       throw new Error('Retry file belongs to a different assessment');
+    }
+    const payment = decodePaymentSignatureHeader(saved.authorization);
+    if (payment.resource?.url !== url.href || !payment.accepted || !acceptsTerms(payment.x402Version, payment.accepted)) {
+      throw new Error('Saved payment authorization violates the single-payee policy');
     }
     response = await fetch(url, { ...options, headers: { 'PAYMENT-SIGNATURE': saved.authorization } });
   } else {
@@ -68,7 +76,8 @@ async function main() {
   const rpc = createSolanaRpc(process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com');
   const signature = settlement.transaction as Parameters<typeof rpc.getSignatureStatuses>[0][number];
   const { value: [status] } = await rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }).send();
-  if (!status || status.err || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
+  if (status?.err) throw new Error(`Devnet settlement failed: ${signature}`);
+  if (!status || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
     throw new Error(`Receipt signature is valid, but devnet settlement is unconfirmed: ${signature}`);
   }
   console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
