@@ -1,5 +1,5 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import canonicalize from 'canonicalize';
 import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
 import { decodePaymentResponseHeader } from '@x402/core/http';
@@ -28,7 +28,26 @@ async function main() {
     requirement.asset === asset && requirement.amount === amount && requirement.payTo === payTo &&
     requirement.extra.memo === assessmentMemo(mint, positionUsd),
   ));
-  const response = await wrapFetchWithPayment(fetch, client)(url, { signal: AbortSignal.timeout(60_000) });
+  const retryFile = process.env.STAKELENS_PAYMENT_RETRY_FILE;
+  const options = { signal: AbortSignal.timeout(60_000) };
+  let response: Response;
+  if (retryFile && existsSync(retryFile)) {
+    const saved = JSON.parse(readFileSync(retryFile, 'utf8'));
+    if (saved.url !== url.href || typeof saved.authorization !== 'string') {
+      throw new Error('Retry file belongs to a different assessment');
+    }
+    response = await fetch(url, { ...options, headers: { 'PAYMENT-SIGNATURE': saved.authorization } });
+  } else {
+    const rememberAuthorization: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      const authorization = request.headers.get('PAYMENT-SIGNATURE');
+      if (retryFile && authorization) {
+        writeFileSync(retryFile, JSON.stringify({ url: url.href, authorization }), { mode: 0o600, flag: 'wx', flush: true });
+      }
+      return fetch(request);
+    };
+    response = await wrapFetchWithPayment(rememberAuthorization, client)(url, options);
+  }
   if (!response.ok) throw new Error(`Paid assessment failed (HTTP ${response.status})`);
   const header = response.headers.get('PAYMENT-RESPONSE');
   if (!header) throw new Error('Missing facilitator settlement receipt');

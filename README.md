@@ -80,5 +80,20 @@ The payment transaction memo commits to the normalized mint and position. The
 Ed25519 receipt binds that assessment and its report digest to the settlement
 signature, payer, payee, network, asset, and amount. The client checks the
 receipt against the independently configured public key and checks that devnet
-reports the transaction confirmed or finalized. Durable retry and recovery
-behavior is tracked separately in issue #4.
+reports the transaction confirmed or finalized. Paid mode uses SQLite for a durable payment ledger. Set
+`STAKELENS_PAID_DB` to an absolute path on a persistent, private volume when
+deploying. The default is `stakelens-paid.sqlite` in the working directory.
+
+Set `STAKELENS_PAYMENT_RETRY_FILE` to a new file inside a private directory
+before invoking `cli:paid`. The CLI saves the original authorization before
+sending it. Run the identical command with the same file to retrieve the original
+report, signed receipt, and payment response after a dropped response or server
+restart. Use a different file for a new purchase. The retry file is a bearer
+credential and should stay outside the checkout.
+
+The server reserves each transaction message before settlement and commits the
+original response before sending it. If settlement may have started but its
+outcome was never recorded, the reservation is held for reconciliation and further
+attempts return HTTP 409. This avoids a second settlement attempt while the prior
+outcome is unknown. Automated reconciliation of those ambiguous outcomes is not
+included.

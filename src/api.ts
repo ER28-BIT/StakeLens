@@ -25,13 +25,13 @@ export function createApiServer(
       if (mints.length !== 1) throw new InputError('provide exactly one mint');
       if (positions.length !== 1) throw new InputError('provide exactly one positionUsd');
       const positionUsd = parsePositionUsd(positions[0]);
-      const result = await assess(mints[0], positionUsd, providers.market, providers.quote);
+      const assessRequest = () => assess(mints[0], positionUsd, providers.market, providers.quote);
       if (!payment) {
+        const result = await assessRequest();
         response.writeHead(200).end(JSON.stringify(result));
         return;
       }
-      const paymentReceipt = await payment(request, response, mints[0], positionUsd, result.receipt.digest);
-      if (paymentReceipt) response.writeHead(200).end(JSON.stringify({ ...result, paymentReceipt }));
+      await payment(request, response, mints[0], positionUsd, assessRequest);
     } catch (error) {
       const isInputError = error instanceof InputError;
       const isUpstreamError = error instanceof UpstreamError;

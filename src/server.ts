@@ -1,5 +1,6 @@
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { openPaidStore } from './paid-store.js';
 import { createApiServer } from './api.js';
 import { isSolanaMint } from './assessment.js';
 import { createDevnetPayment } from './payment.js';
@@ -16,7 +17,8 @@ if (payTo !== undefined || keyFile !== undefined) {
   }
   const key = createPrivateKey(readFileSync(keyFile));
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('Receipt key must be Ed25519');
-  payment = await createDevnetPayment(payTo, key, `http://127.0.0.1:${port}`);
+  const store = openPaidStore(process.env.STAKELENS_PAID_DB ?? 'stakelens-paid.sqlite');
+  payment = await createDevnetPayment(payTo, key, `http://127.0.0.1:${port}`, store);
 }
 
 const mode = process.env.STAKELENS_DATA_MODE ?? 'fixture';
