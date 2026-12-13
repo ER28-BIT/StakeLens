@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import canonicalize from 'canonicalize';
 import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
 import { decodePaymentResponseHeader } from '@x402/core/http';
+import type { PaymentRequirements } from '@x402/core/types';
 import { x402Client, wrapFetchWithPayment } from '@x402/fetch';
 import { ExactSvmScheme } from '@x402/svm/exact/client';
 import { digestReport, parsePositionUsd } from './assessment.js';
@@ -23,11 +24,14 @@ async function main() {
   url.searchParams.set('mint', mint);
   url.searchParams.set('positionUsd', String(positionUsd));
   const client = new x402Client().register(network, new ExactSvmScheme(signer));
-  client.registerPolicy((version, requirements) => requirements.filter(requirement =>
+  const acceptsTerms = (version: number, requirement: PaymentRequirements) =>
     version === 2 && requirement.network === network && requirement.scheme === 'exact' &&
     requirement.asset === asset && requirement.amount === amount && requirement.payTo === payTo &&
-    requirement.extra.memo === assessmentMemo(mint, positionUsd),
-  ));
+    requirement.extra.memo === assessmentMemo(mint, positionUsd) &&
+    typeof requirement.extra.feePayer === 'string' &&
+    // Only the single-payee terms emitted by StakeLens may reach the signer.
+    Object.keys(requirement.extra).every(key => key === 'memo' || key === 'feePayer');
+  client.registerPolicy((version, requirements) => requirements.filter(requirement => acceptsTerms(version, requirement)));
   const response = await wrapFetchWithPayment(fetch, client)(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`Paid assessment failed (HTTP ${response.status})`);
   const header = response.headers.get('PAYMENT-RESPONSE');
@@ -49,7 +53,8 @@ async function main() {
   const rpc = createSolanaRpc(process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com');
   const signature = settlement.transaction as Parameters<typeof rpc.getSignatureStatuses>[0][number];
   const { value: [status] } = await rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }).send();
-  if (!status || status.err || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
+  if (status?.err) throw new Error(`Devnet settlement failed: ${signature}`);
+  if (!status || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
     throw new Error(`Receipt signature is valid, but devnet settlement is unconfirmed: ${signature}`);
   }
   console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
