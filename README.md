@@ -1,12 +1,12 @@
 # Solana Longtail Radar — StakeLens
 
-StakeLens is a research API that estimates the cost of exiting a USD-sized position in a Solana liquid-staking token. It is not a live quote or trading advice. The only supported asset is JitoSOL, mint `J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn`. In default fixture mode, its price ($100), pool, and execution quote are **invented local fixtures**, not CoinGecko or live market data.
+StakeLens is a research API that estimates the cost of exiting a USD-sized position in a Solana liquid-staking token. Quotes in live mode are estimates for research. The only supported asset is JitoSOL, mint `J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn`. In default fixture mode, its price ($100), pool, and execution quote are **invented local fixtures**, not CoinGecko or live market data.
 
 The fixture quote multiplies the requested USD value by 0.99. The resulting proceeds **include fees**; do not subtract them again. Exit cost is `positionUsd - estimatedProceedsUsd`, and basis points are `exitCostUsd / positionUsd * 10,000`. The response records the market and quote sources and their inputs. The quote timestamp is when the fixture was evaluated, not a market-data timestamp. The constant ratio is illustrative and does not model real liquidity or changing price impact.
 
 ## Setup and demo
 
-Requires Node.js 22 or later. After installation, the demo and tests make no external API calls or require credentials.
+Requires an up-to-date Node.js 22 or later. The fixture demo and tests run offline after installation. See [the environment template](.env.example) for live and paid modes. Export the selected variables before starting the server, or load a private local configuration with Node’s `--env-file` option.
 
 ```sh
 npm ci
@@ -28,12 +28,12 @@ The API accepts exactly one base58-encoded 32-byte `mint` and one positive finit
 
 The response contains a `report` and a separate `receipt`. The receipt is the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of the report canonicalized using RFC 8785 JSON Canonicalization. The CLI independently recomputes it and exits nonzero on verification failure. This is an **integrity check**, not proof of identity, authenticity, payment, or the accuracy of the underlying data.
 
-## Live market and quote mode
+## How CoinGecko API is used
 
 Set `STAKELENS_DATA_MODE=live` and inject `COINGECKO_API_KEY` into the server
 environment, then run `npm start`. Fixture mode is the default and works offline.
 
-The report shows the live JitoSOL USD mark and a top pool from CoinGecko's
+Data provided by [CoinGecko](https://www.coingecko.com/en/api). The report shows the live JitoSOL USD mark and a top pool from CoinGecko's
 Onchain API, with endpoint URLs and fetch time. The market pool is context.
 Raydium chooses the execution route independently. StakeLens divides the
 requested USD value by CoinGecko's mark, rounds down to JitoSOL atomic units,
@@ -46,9 +46,9 @@ the quote fetch time, and the route pool addresses. A negative estimated cost
 means the quote exceeds the CoinGecko mark for the requested position.
 Live-mode provider errors return HTTP 502. No swap is submitted.
 
-## x402 v2 devnet demonstration
+## How Solana is used
 
-The default local fixture flow remains available. Configure the optional paywall
+Raydium quotes a mainnet Solana route for the amount of JitoSOL being assessed. The API purchase uses x402 v2 on Solana devnet. Configure the optional paywall
 for a disposable devnet buyer and a devnet seller wallet with an existing USDC
 associated token account. The buyer needs at least 0.01 devnet USDC from the
 Circle faucet. The public x402 facilitator sponsors transaction fees. The demo
@@ -97,3 +97,22 @@ outcome was never recorded, the reservation is held for reconciliation and furth
 attempts return HTTP 409. This avoids a second settlement attempt while the prior
 outcome is unknown. Automated reconciliation of those ambiguous outcomes is not
 included.
+
+
+## Long Tail hackathon build
+
+The December build adds the StakeLens exit assessment, CoinGecko market context,
+Raydium quotes, a Solana devnet x402 purchase flow, Ed25519 receipts, and durable
+no-charge retries. The API and buyer CLI are the project demo.
+
+### Recorded terminal output
+
+The rehearsal used CoinGecko’s public [GeckoTerminal API](https://www.geckoterminal.com/)
+for market data. The authenticated [CoinGecko Analyst smoke test](https://github.com/ER28-BIT/solana-longtail-radar/actions/runs/49137856004)
+exercised the live HTTP assessment separately.
+
+![Live JitoSOL assessment and Raydium quote](docs/demo/live-assessment.jpg)
+
+![Verified payment receipt and no-charge retry](docs/demo/verified-retry.jpg)
+
+[Confirmed devnet payment](https://explorer.solana.com/tx/4UJhQghnaCm6nrgJFTzoh5CSP3eZaH6gqW9EAfivdsyALL2nBGw6ifQC617svgjNJNWoRwYTnDpz4UCdEFVLZDL?cluster=devnet) · [Signed report and receipt](docs/demo/rehearsal.json) · [Receipt verification key](docs/demo/receipt-public.pem)

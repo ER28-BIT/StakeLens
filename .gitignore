@@ -1,3 +1,6 @@
 node_modules/
 dist/
 stakelens-paid.sqlite*
+.env
+.env.*
+!.env.example
