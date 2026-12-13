@@ -164,3 +164,23 @@ and Raydium to assess a $10,000 position. The estimated exit cost was
 separate Analyst check used the authenticated CoinGecko API. The receipt
 signs the report and payment terms. The buyer computes the decision from
 that verified report.
+
+## Compare three exit sizes under one spending cap
+
+With the paid buyer and live server configured, compare $1,000, $5,000, and
+$10,000 JitoSOL exits:
+
+```sh
+npm run cli:compare -- J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn http://127.0.0.1:3000 --max-exit-bps 20 --max-total-usdc 0.03 --retry-dir /private/path/comparison-1
+```
+
+The command independently verifies three 0.01 devnet USDC purchases and
+returns the largest tested size within the requested limit, or `null` if none
+qualify. Each result includes its signed report and receipt. These are
+alternative exit sizes. The command does not treat the quotes as additive
+or submit any swap.
+
+Reuse the same private retry directory to recover the original three reports
+and receipts without paying again. Use a new directory for fresh quotes.
+If a request fails, the command stops without making a recommendation.
+The retry files are bearer credentials and should stay outside the checkout.

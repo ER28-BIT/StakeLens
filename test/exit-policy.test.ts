@@ -21,3 +21,11 @@ test('policy limit is checked before a purchase', () => {
     assert.throws(() => parseMaxExitBps(value), /max-exit-bps/);
   }
 });
+
+test('comparison picks the largest passing quoted size or returns no recommendation', async () => {
+  const { largestPassingSize } = await import('../src/exit-policy.js');
+  const result = (positionUsd: number, estimatedProceedsUsd: number) =>
+    ({ positionUsd, ...evaluateExit(positionUsd, estimatedProceedsUsd, 20) });
+  assert.equal(largestPassingSize([result(5000, 4990), result(10000, 9960), result(1000, 999)])?.positionUsd, 5000);
+  assert.equal(largestPassingSize([result(1000, 997), result(5000, 4980), result(10000, 9960)]), null);
+});

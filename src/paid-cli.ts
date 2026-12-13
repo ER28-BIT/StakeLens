@@ -15,7 +15,7 @@ import { amount, asset, assessmentMemo, network } from './payment.js';
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { 'max-exit-bps': { type: 'string' } },
+    options: { 'max-exit-bps': { type: 'string' }, json: { type: 'boolean' } },
   });
   const [mint, position, baseUrl = 'http://127.0.0.1:3000'] = positionals;
   const maxExitBps = values['max-exit-bps'] === undefined ? undefined : parseMaxExitBps(values['max-exit-bps']);
@@ -104,7 +104,7 @@ async function main() {
     }
     console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
   }
-  console.log(`Signed receipt verified. Devnet transaction: ${signature}`);
+  if (!values.json) console.log(`Signed receipt verified. Devnet transaction: ${signature}`);
 }
 
 main().catch((error: unknown) => {
