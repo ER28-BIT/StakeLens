@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { assess, InputError, parsePositionUsd } from './assessment.js';
-import { fixtureAssetPoolProvider, fixtureQuoteProvider } from './fixtures.js';
+import { assess, InputError, isSolanaMint, parsePositionUsd } from './assessment.js';
+import { fixtureAssetPoolProvider, fixtureQuoteProvider, JITOSOL_MINT } from './fixtures.js';
 import { UpstreamError } from './live-providers.js';
 import type { AssetPoolProvider, ExecutionQuoteProvider } from './providers.js';
 import type { createDevnetPayment } from './payment.js';
@@ -31,6 +31,8 @@ export function createApiServer(
         response.writeHead(200).end(JSON.stringify(result));
         return;
       }
+      if (!isSolanaMint(mints[0])) throw new InputError('mint must be a valid base58-encoded 32-byte Solana address');
+      if (mints[0] !== JITOSOL_MINT) throw new InputError('unsupported asset');
       await payment(request, response, mints[0], positionUsd, assessRequest);
     } catch (error) {
       const isInputError = error instanceof InputError;

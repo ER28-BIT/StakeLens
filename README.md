@@ -6,7 +6,7 @@ The fixture quote multiplies the requested USD value by 0.99. The resulting proc
 
 ## Setup and demo
 
-Requires an up-to-date Node.js 22 or later. The fixture demo and tests run offline after installation. See [the environment template](.env.example) for live and paid modes. Export the selected variables before starting the server, or load a private local configuration with Node’s `--env-file` option.
+Requires Node.js 22.13.0 or later for built-in SQLite support. The fixture demo and tests run offline after installation. See [the environment template](.env.example) for live and paid modes. Export the selected variables before starting the server, or load a private local configuration with Node’s `--env-file` option.
 
 ```sh
 npm ci
