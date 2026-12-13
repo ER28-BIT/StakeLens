@@ -10,7 +10,7 @@ export const amount = '10000';
 const facilitatorUrl = 'https://x402.org/facilitator';
 
 export function assessmentMemo(mint: string, positionUsd: number): string {
-  return 'stakelens:' + createHash('sha256').update(JSON.stringify([mint, positionUsd])).digest('hex');
+  return createHash('sha256').update(JSON.stringify(['stakelens-v1', mint, positionUsd])).digest().subarray(0, 16).toString('base64url');
 }
 
 export async function createDevnetPayment(payTo: string, signingKey: KeyObject, origin: string) {
