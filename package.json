@@ -8,7 +8,8 @@
     "start": "node dist/src/server.js",
     "cli": "node dist/src/cli.js",
     "cli:paid": "node dist/src/paid-cli.js",
-    "verify:receipt": "node dist/src/verify-receipt.js"
+    "verify:receipt": "node dist/src/verify-receipt.js",
+    "cli:compare": "node dist/src/compare-exits.js"
   },
   "type": "module",
   "dependencies": {

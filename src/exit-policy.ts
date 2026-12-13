@@ -34,3 +34,9 @@ export function evaluateExit(positionUsd: number, estimatedProceedsUsd: number, 
     estimatedExitCostBps: cost === ceiling ? maxExitBps : (positionUsd - estimatedProceedsUsd) / positionUsd * 10_000,
   };
 }
+
+export function largestPassingSize<T extends { positionUsd: number; outcome: string }>(results: readonly T[]) {
+  return results.reduce<T | null>((largest, result) =>
+    result.outcome === 'within_limit' && (!largest || result.positionUsd > largest.positionUsd)
+      ? result : largest, null);
+}
