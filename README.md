@@ -1,37 +1,35 @@
 # Solana Longtail Radar — StakeLens
 
-StakeLens is a research API that estimates the cost of exiting a USD-sized position in a Solana liquid-staking token. Quotes in live mode are estimates for research. The only supported asset is JitoSOL, mint `J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn`. In default fixture mode, its price ($100), pool, and execution quote are **invented local fixtures**, not CoinGecko or live market data.
+StakeLens is a research API for estimating the proceeds from selling a USD-sized JitoSOL position. **Live mode uses CoinGecko Onchain API data for the JitoSOL USD price and top-pool context, and Raydium for a size-specific JitoSOL-to-USDC quote.** The report records the sources, fetch times, and expected proceeds. No swap is submitted.
 
-The fixture quote multiplies the requested USD value by 0.99. The resulting proceeds **include fees**; do not subtract them again. Exit cost is `positionUsd - estimatedProceedsUsd`, and basis points are `exitCostUsd / positionUsd * 10,000`. The response records the market and quote sources and their inputs. The quote timestamp is when the fixture was evaluated, not a market-data timestamp. The constant ratio is illustrative and does not model real liquidity or changing price impact.
+## Run with live data
 
-## Setup and demo
-
-Requires Node.js 22.13.0 or later for built-in SQLite support. The fixture demo and tests run offline after installation. See [the environment template](.env.example) for live and paid modes. Export the selected variables before starting the server, or load a private local configuration with Node’s `--env-file` option.
+Requires Node.js 22.13.0 or later. Install and build the project:
 
 ```sh
 npm ci
-npm test
 npm run build
-npm start
 ```
 
-In another terminal:
+Set `STAKELENS_DATA_MODE=live` and inject your CoinGecko Analyst API key as `COINGECKO_API_KEY` in the server environment. See [the environment template](.env.example). Start the server with `npm start`.
+
+In another terminal, request a $10,000 JitoSOL assessment:
 
 ```sh
-curl 'http://127.0.0.1:3000/assessment?mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn&positionUsd=10000'
 npm run cli -- J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn 10000
 ```
 
-The API accepts exactly one base58-encoded 32-byte `mint` and one positive finite `positionUsd`. Invalid inputs and unsupported assets return HTTP 400 with a JSON error. Set `PORT` before `npm start` to change the default port (3000); pass a base URL as an optional third CLI argument.
+The API accepts one base58-encoded 32-byte `mint` and one positive finite `positionUsd` at `GET /assessment`. JitoSOL is the supported asset. Invalid or unsupported inputs return HTTP 400. Set `PORT` before starting the server to change the default (3000), and pass the matching base URL as the CLI's optional third argument.
+
+## Offline demo (no API key required)
+
+For local evaluation, start the server with `STAKELENS_DATA_MODE=fixture npm start` and run the same CLI command. This is also the default when the mode is unset. The fixture uses a fixed $100 JitoSOL price, a sample pool, and simulated net proceeds equal to 99% of the requested position. It makes no market-data or quote requests. Run `npm test` for the offline test suite.
 
 ## Receipt
 
 The response contains a `report` and a separate `receipt`. The receipt is the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of the report canonicalized using RFC 8785 JSON Canonicalization. The CLI independently recomputes it and exits nonzero on verification failure. This is an **integrity check**, not proof of identity, authenticity, payment, or the accuracy of the underlying data.
 
 ## How CoinGecko API is used
-
-Set `STAKELENS_DATA_MODE=live` and inject `COINGECKO_API_KEY` into the server
-environment, then run `npm start`. Fixture mode is the default and works offline.
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). The report shows the live JitoSOL USD mark and a top pool from CoinGecko's
 Onchain API, with endpoint URLs and fetch time. The market pool is context.
@@ -44,7 +42,7 @@ USD 1. Pool fees are included in that output. Solana gas and priority fees are
 excluded. The report separately exposes the minimum output at 50 bps slippage,
 the quote fetch time, and the route pool addresses. A negative estimated cost
 means the quote exceeds the CoinGecko mark for the requested position.
-Live-mode provider errors return HTTP 502. No swap is submitted.
+Exit cost equals the requested USD position minus estimated proceeds. Live-mode provider errors return HTTP 502 without falling back to fixture data.
 
 ## How Solana is used
 
