@@ -7,7 +7,8 @@
     "build": "tsc",
     "start": "node dist/src/server.js",
     "cli": "node dist/src/cli.js",
-    "cli:paid": "node dist/src/paid-cli.js"
+    "cli:paid": "node dist/src/paid-cli.js",
+    "verify:receipt": "node dist/src/verify-receipt.js"
   },
   "type": "module",
   "dependencies": {

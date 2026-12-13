@@ -116,3 +116,20 @@ exercised the live HTTP assessment separately.
 ![Verified payment receipt and no-charge retry](docs/demo/verified-retry.jpg)
 
 [Confirmed devnet payment](https://explorer.solana.com/tx/4UJhQghnaCm6nrgJFTzoh5CSP3eZaH6gqW9EAfivdsyALL2nBGw6ifQC617svgjNJNWoRwYTnDpz4UCdEFVLZDL?cluster=devnet) · [Signed report and receipt](docs/demo/rehearsal.json) · [Receipt verification key](docs/demo/receipt-public.pem)
+
+### Verify the paid report independently
+
+With Node.js 22.13 or later, run:
+
+```sh
+npm ci
+npm run build
+npm run verify:receipt -- docs/demo/rehearsal.json docs/demo/receipt-public.pem
+```
+
+Use the issuer public key obtained from a trusted source. The verifier checks
+the Ed25519 signature, report hash and request parameters, then independently
+queries Solana devnet for the matching memo and USDC transfer. It verifies the
+buyer, seller, mint and exact amount against the transaction and the token
+balance changes. The command needs a network connection to devnet. It does not
+require a wallet, CoinGecko key, running StakeLens server, or new payment.
