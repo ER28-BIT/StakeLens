@@ -32,7 +32,7 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
   writeFileSync(publicFile, receipt.publicKey.export({ type: 'spki', format: 'pem' }));
 
   const positionUsd = 10000;
-  const report = { tokenMint: JITOSOL_MINT, positionUsd };
+  const report = { tokenMint: JITOSOL_MINT, positionUsd, estimatedProceedsUsd: 9980 };
   const transaction = '1'.repeat(64);
   const payload = {
     version: 'stakelens-payment-v1', network, asset, amount, payTo: JITOSOL_MINT,
@@ -49,6 +49,40 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const rpc = JSON.parse(Buffer.concat(chunks).toString());
+      if (scenario === 'policy') {
+        assert.equal(rpc.method, 'getTransaction');
+        assert.equal(rpc.params[0], transaction);
+        const balance = (accountIndex: number, owner: string, units: string) =>
+          ({ accountIndex, owner, mint: asset, uiTokenAmount: { amount: units } });
+        response.end(JSON.stringify({
+          jsonrpc: '2.0', id: rpc.id, result: {
+            slot: 1,
+            meta: {
+              err: null,
+              preTokenBalances: [balance(1, signer.address, amount), balance(2, JITOSOL_MINT, '0')],
+              postTokenBalances: [balance(1, signer.address, '0'), balance(2, JITOSOL_MINT, amount)],
+            },
+            transaction: { signatures: [transaction], message: {
+              accountKeys: [
+                { pubkey: signer.address, signer: true },
+                { pubkey: 'buyer-token-account', signer: false },
+                { pubkey: 'seller-token-account', signer: false },
+              ],
+              instructions: [
+                { programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', parsed: assessmentMemo(JITOSOL_MINT, positionUsd) },
+                { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', parsed: {
+                  type: 'transferChecked', info: {
+                    authority: signer.address, mint: asset,
+                    source: 'buyer-token-account', destination: 'seller-token-account',
+                    tokenAmount: { amount, decimals: 6 },
+                  },
+                } },
+              ],
+            } },
+          },
+        }));
+        return;
+      }
       assert.equal(rpc.method, 'getSignatureStatuses');
       assert.deepEqual(rpc.params[0], [transaction]);
       const status = scenario === 'missing' ? null : scenario === 'unconfirmed'
@@ -94,14 +128,14 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
       return originalFetch(input, init);
     };
   `;
-  const run = () => new Promise<{ code: number | string | null; stdout: string; stderr: string }>(resolve => {
+  const run = (extra: string[] = []) => new Promise<{ code: number | string | null; stdout: string; stderr: string }>(resolve => {
     const env = {
       ...process.env, STAKELENS_DEVNET_RPC: origin, STAKELENS_DEVNET_BUYER_KEYPAIR_FILE: buyerFile,
       STAKELENS_DEVNET_PAY_TO: JITOSOL_MINT, STAKELENS_RECEIPT_PUBLIC_KEY_FILE: publicFile,
       STAKELENS_PAYMENT_RETRY_FILE: '',
     };
     execFile(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(localOnly),
-      cli, JITOSOL_MINT, String(positionUsd), origin], { env, timeout: 5000 }, (error, stdout, stderr) =>
+      cli, JITOSOL_MINT, String(positionUsd), origin, ...extra], { env, timeout: 5000 }, (error, stdout, stderr) =>
       resolve({ code: error ? error.code ?? null : 0, stdout, stderr }));
   });
 
@@ -127,4 +161,12 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
     assert.equal(rpcCalls, expectedRpc, name);
     assert.equal(assessmentCalls, 1, name);
   }
+
+  scenario = 'policy';
+  rpcCalls = assessmentCalls = 0;
+  const policy = await run(['--max-exit-bps', '20']);
+  assert.equal(policy.code, 0, policy.stderr);
+  assert.match(policy.stdout, /"outcome": "within_limit"/);
+  assert.equal(rpcCalls, 1);
+  assert.equal(assessmentCalls, 1);
 });

@@ -143,7 +143,9 @@ npm run cli:paid -- J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn 10000 http://12
 
 The buyer accepts only the configured single-payee 0.01 devnet USDC charge.
 It verifies the signed report, assessment memo, and exact settled USDC
-transfer before returning `within_limit` or `hold_for_review`. The output
+transfer before returning `within_limit` or `hold_for_review`. A quote at the
+limit is within it. Set `STAKELENS_DEVNET_RPC` to use a custom devnet endpoint
+for receipt verification. The output
 includes the position, market price, estimated proceeds, limit, calculated
 cost, sources, signed receipt, and settlement link. The agent never submits
 a swap. In live mode, CoinGecko supplies the market price used to size the
