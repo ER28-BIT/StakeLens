@@ -1,0 +1,661 @@
+name: Verify live mode from merged main
+on:
+  push:
+    branches: [coingecko-access-check]
+    paths: ['.github/workflows/verify-merged-main-live.yml']
+permissions: {}
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run compiled main snapshot f30d27b426
+        env:
+          STAKELENS_DATA_MODE: live
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+        shell: bash
+        run: |
+          cd "$(mktemp -d)"
+          mkdir -p dist/src
+          cat > package.json <<'FILE_0'
+          {
+            "name": "solana-longtail-radar",
+            "version": "1.0.0",
+            "description": "Fixture-backed Solana liquid-staking exit-cost research API",
+            "scripts": {
+              "test": "npm run build && node --test dist/test/*.test.js",
+              "build": "tsc",
+              "start": "node dist/src/server.js",
+              "cli": "node dist/src/cli.js",
+              "cli:paid": "node dist/src/paid-cli.js"
+            },
+            "type": "module",
+            "dependencies": {
+              "@solana/kit": "8.6.0",
+              "@x402/core": "2.34.0",
+              "@x402/fetch": "2.34.0",
+              "@x402/svm": "2.34.0",
+              "canonicalize": "^5.1.0"
+            },
+            "devDependencies": {
+              "@types/node": "^22.20.7",
+              "typescript": "^5.9.3"
+            },
+            "engines": {
+              "node": ">=22.13.0"
+            }
+          }
+          FILE_0
+          cat > dist/src/api.js <<'FILE_1'
+          import { createServer } from 'node:http';
+          import { assess, InputError, isSolanaMint, parsePositionUsd } from './assessment.js';
+          import { fixtureAssetPoolProvider, fixtureQuoteProvider, JITOSOL_MINT } from './fixtures.js';
+          import { UpstreamError } from './live-providers.js';
+          export function createApiServer(payment, providers = {
+              market: fixtureAssetPoolProvider, quote: fixtureQuoteProvider,
+          }) {
+              return createServer(async (request, response) => {
+                  response.setHeader('content-type', 'application/json; charset=utf-8');
+                  response.setHeader('cache-control', 'no-store');
+                  const url = new URL(request.url ?? '/', 'http://localhost');
+                  if (request.method !== 'GET' || url.pathname !== '/assessment') {
+                      response.writeHead(404).end(JSON.stringify({ error: 'not found' }));
+                      return;
+                  }
+                  try {
+                      const mints = url.searchParams.getAll('mint');
+                      const positions = url.searchParams.getAll('positionUsd');
+                      if (mints.length !== 1)
+                          throw new InputError('provide exactly one mint');
+                      if (positions.length !== 1)
+                          throw new InputError('provide exactly one positionUsd');
+                      const positionUsd = parsePositionUsd(positions[0]);
+                      const assessRequest = () => assess(mints[0], positionUsd, providers.market, providers.quote);
+                      if (!payment) {
+                          const result = await assessRequest();
+                          response.writeHead(200).end(JSON.stringify(result));
+                          return;
+                      }
+                      if (!isSolanaMint(mints[0]))
+                          throw new InputError('mint must be a valid base58-encoded 32-byte Solana address');
+                      if (mints[0] !== JITOSOL_MINT)
+                          throw new InputError('unsupported asset');
+                      await payment(request, response, mints[0], positionUsd, assessRequest);
+                  }
+                  catch (error) {
+                      const isInputError = error instanceof InputError;
+                      const isUpstreamError = error instanceof UpstreamError;
+                      response.writeHead(isInputError ? 400 : isUpstreamError ? 502 : 500).end(JSON.stringify({
+                          error: isInputError || isUpstreamError ? error.message : 'internal server error',
+                      }));
+                  }
+              });
+          }
+          FILE_1
+          cat > dist/src/assessment.js <<'FILE_2'
+          import { createHash } from 'node:crypto';
+          import canonicalize from 'canonicalize';
+          export class InputError extends Error {
+          }
+          const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+          export function isSolanaMint(mint) {
+              if (mint.length === 0 || mint.length > 44)
+                  return false;
+              let value = 0n;
+              for (const character of mint) {
+                  const digit = BASE58.indexOf(character);
+                  if (digit < 0)
+                      return false;
+                  value = value * 58n + BigInt(digit);
+              }
+              let bytes = 0;
+              while (value > 0n) {
+                  bytes++;
+                  value >>= 8n;
+              }
+              return bytes + (mint.match(/^1*/)?.[0].length ?? 0) === 32;
+          }
+          export function parsePositionUsd(value) {
+              if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) {
+                  throw new InputError('positionUsd must be a positive finite USD amount');
+              }
+              const amount = Number(value);
+              if (!Number.isFinite(amount) || amount <= 0) {
+                  throw new InputError('positionUsd must be a positive finite USD amount');
+              }
+              return amount;
+          }
+          export function digestReport(report) {
+              const canonical = canonicalize(report);
+              if (canonical === undefined)
+                  throw new Error('Report is not JSON');
+              return createHash('sha256').update(canonical, 'utf8').digest('hex');
+          }
+          export async function assess(mint, positionUsd, assetPoolProvider, quoteProvider) {
+              if (!isSolanaMint(mint))
+                  throw new InputError('mint must be a valid base58-encoded 32-byte Solana address');
+              if (!Number.isFinite(positionUsd) || positionUsd <= 0) {
+                  throw new InputError('positionUsd must be a positive finite USD amount');
+              }
+              const market = await assetPoolProvider.findAssetAndPool(mint);
+              if (!market)
+                  throw new InputError('unsupported asset');
+              const quote = await quoteProvider.quote(market.asset, market.pool, positionUsd);
+              const exitCostUsd = positionUsd - quote.proceedsUsd;
+              const report = {
+                  tokenMint: mint,
+                  positionUsd,
+                  quoteTimestamp: quote.timestamp,
+                  estimatedProceedsUsd: quote.proceedsUsd,
+                  estimatedExitCostUsd: exitCostUsd,
+                  estimatedExitCostBps: (exitCostUsd / positionUsd) * 10_000,
+                  market,
+                  quote: { source: quote.source, inputs: quote.inputs },
+              };
+              return {
+                  report,
+                  receipt: { canonicalization: 'RFC 8785', algorithm: 'SHA-256', digest: digestReport(report) },
+              };
+          }
+          FILE_2
+          cat > dist/src/cli.js <<'FILE_3'
+          import { createHash } from 'node:crypto';
+          import canonicalize from 'canonicalize';
+          async function main() {
+              const [mint, positionUsd, baseUrl = 'http://127.0.0.1:3000'] = process.argv.slice(2);
+              if (!mint || !positionUsd || process.argv.length > 5) {
+                  throw new Error('Usage: npm run cli -- <mint> <positionUsd> [baseUrl]');
+              }
+              const url = new URL('/assessment', baseUrl);
+              url.searchParams.set('mint', mint);
+              url.searchParams.set('positionUsd', positionUsd);
+              const response = await fetch(url);
+              const body = await response.json();
+              if (!response.ok)
+                  throw new Error(`Assessment failed (${response.status}): ${JSON.stringify(body)}`);
+              if (typeof body !== 'object' || body === null || !('report' in body) || !('receipt' in body)) {
+                  throw new Error('Invalid assessment response');
+              }
+              const receipt = body.receipt;
+              const canonical = canonicalize(body.report);
+              const digest = canonical === undefined ? '' : createHash('sha256').update(canonical, 'utf8').digest('hex');
+              const verified = typeof receipt === 'object' && receipt !== null &&
+                  'canonicalization' in receipt && receipt.canonicalization === 'RFC 8785' &&
+                  'algorithm' in receipt && receipt.algorithm === 'SHA-256' &&
+                  'digest' in receipt && receipt.digest === digest && digest !== '';
+              console.log(JSON.stringify(body.report, null, 2));
+              console.log(`Receipt verification: ${verified ? 'passed' : 'failed'}`);
+              if (!verified)
+                  process.exitCode = 1;
+          }
+          main().catch((error) => {
+              console.error(error instanceof Error ? error.message : String(error));
+              process.exitCode = 1;
+          });
+          FILE_3
+          cat > dist/src/fixtures.js <<'FILE_4'
+          export const JITOSOL_MINT = 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn';
+          export const fixtureAssetPoolProvider = {
+              async findAssetAndPool(mint) {
+                  if (mint !== JITOSOL_MINT)
+                      return null;
+                  return {
+                      asset: { mint, symbol: 'JitoSOL', priceUsd: 100 },
+                      pool: { name: 'Example JitoSOL/USDC pool', pair: 'JitoSOL/USDC' },
+                      source: 'local fixture (not CoinGecko or live market data)',
+                  };
+              },
+          };
+          export const fixtureQuoteProvider = {
+              async quote(_asset, _pool, positionUsd) {
+                  const proceedsPerUsd = 0.99;
+                  return {
+                      timestamp: new Date().toISOString(),
+                      proceedsUsd: positionUsd * proceedsPerUsd,
+                      source: 'local fixture (not a live execution quote)',
+                      inputs: { positionUsd, proceedsPerUsd, feesIncluded: true },
+                  };
+              },
+          };
+          FILE_4
+          cat > dist/src/live-providers.js <<'FILE_5'
+          import { InputError, isSolanaMint } from './assessment.js';
+          import { JITOSOL_MINT } from './fixtures.js';
+          const COINGECKO = 'https://pro-api.coingecko.com/api/v3';
+          const RAYDIUM = 'https://transaction-v1.raydium.io/compute/swap-base-in';
+          const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+          const JITOSOL_SCALE = 1e9;
+          const USDC_SCALE = 1e6;
+          const SLIPPAGE_BPS = 50;
+          export class UpstreamError extends Error {
+          }
+          async function fetchJson(url, source, fetcher, headers) {
+              try {
+                  const response = await fetcher(url, { headers, signal: AbortSignal.timeout(10_000), redirect: 'error' });
+                  if (!response.ok)
+                      throw new Error('HTTP ' + response.status);
+                  return await response.json();
+              }
+              catch {
+                  throw new UpstreamError(source + ' request failed');
+              }
+          }
+          export function coinGeckoProvider(key, fetcher = fetch) {
+              return {
+                  async findAssetAndPool(mint) {
+                      if (mint !== JITOSOL_MINT)
+                          return null;
+                      const priceUrl = COINGECKO + '/onchain/simple/networks/solana/token_price/' + mint;
+                      const poolsUrl = COINGECKO + '/onchain/networks/solana/tokens/' + mint + '/pools';
+                      const headers = { 'x-cg-pro-api-key': key };
+                      const [price, pools] = await Promise.all([
+                          fetchJson(priceUrl, 'CoinGecko price', fetcher, headers),
+                          fetchJson(poolsUrl, 'CoinGecko pools', fetcher, headers),
+                      ]);
+                      const rawPrice = price?.data?.attributes?.token_prices?.[mint];
+                      const priceUsd = typeof rawPrice === 'string' ? Number(rawPrice) : NaN;
+                      const topPool = pools?.data?.[0]?.attributes;
+                      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || typeof topPool?.name !== 'string' ||
+                          typeof topPool.address !== 'string' || !isSolanaMint(topPool.address)) {
+                          throw new UpstreamError('CoinGecko did not return usable JitoSOL market data');
+                      }
+                      return {
+                          asset: { mint, symbol: 'JitoSOL', priceUsd },
+                          pool: { name: topPool.name, pair: topPool.name, address: topPool.address },
+                          source: 'CoinGecko Onchain API (market context)',
+                          observedAt: new Date().toISOString(),
+                          endpoints: [priceUrl, poolsUrl],
+                      };
+                  },
+              };
+          }
+          function atomic(value) {
+              return typeof value === 'string' && /^\d{1,20}$/.test(value) && BigInt(value) <= 2n ** 64n - 1n;
+          }
+          export function raydiumProvider(fetcher = fetch) {
+              return {
+                  async quote(asset, _pool, positionUsd) {
+                      const units = Math.floor(positionUsd / asset.priceUsd * JITOSOL_SCALE);
+                      if (!Number.isSafeInteger(units) || units < 1) {
+                          throw new InputError('positionUsd is outside the supported JitoSOL quote size');
+                      }
+                      const inputAmountAtomic = String(units);
+                      const url = new URL(RAYDIUM);
+                      url.search = new URLSearchParams({
+                          inputMint: asset.mint, outputMint: USDC_MINT, amount: inputAmountAtomic,
+                          slippageBps: String(SLIPPAGE_BPS), txVersion: 'V0',
+                      }).toString();
+                      const response = await fetchJson(url.href, 'Raydium quote', fetcher);
+                      const data = response?.data;
+                      if (response?.success !== true || typeof response.id !== 'string' ||
+                          data?.swapType !== 'BaseIn' || data.inputMint !== asset.mint ||
+                          data.outputMint !== USDC_MINT || data.inputAmount !== inputAmountAtomic ||
+                          data.slippageBps !== SLIPPAGE_BPS || !atomic(data.outputAmount) ||
+                          !atomic(data.otherAmountThreshold) || Number(data.outputAmount) > Number.MAX_SAFE_INTEGER ||
+                          BigInt(data.otherAmountThreshold) > BigInt(data.outputAmount) || BigInt(data.outputAmount) === 0n ||
+                          !Array.isArray(data.routePlan) || !data.routePlan.length ||
+                          !data.routePlan.every(hop => typeof hop?.poolId === 'string' && isSolanaMint(hop.poolId))) {
+                          throw new UpstreamError('Raydium did not return a usable quote for the requested size');
+                      }
+                      return {
+                          timestamp: new Date().toISOString(),
+                          proceedsUsd: Number(data.outputAmount) / USDC_SCALE,
+                          source: 'Raydium Trade API (Solana mainnet ExactIn quote)',
+                          inputs: {
+                              positionUsd, inputMint: asset.mint, outputMint: USDC_MINT, inputAmountAtomic,
+                              outputAmountAtomic: data.outputAmount, minimumOutputAtomic: data.otherAmountThreshold,
+                              slippageBps: SLIPPAGE_BPS, feesIncluded: true, networkFeesIncluded: false,
+                              routePoolAddresses: data.routePlan.map(hop => hop.poolId), quoteId: response.id,
+                          },
+                      };
+                  },
+              };
+          }
+          FILE_5
+          cat > dist/src/paid-cli.js <<'FILE_6'
+          import { createPublicKey, verify } from 'node:crypto';
+          import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+          import canonicalize from 'canonicalize';
+          import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
+          import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
+          import { x402Client, wrapFetchWithPayment } from '@x402/fetch';
+          import { ExactSvmScheme } from '@x402/svm/exact/client';
+          import { digestReport, parsePositionUsd } from './assessment.js';
+          import { amount, asset, assessmentMemo, network } from './payment.js';
+          async function main() {
+              const [mint, position, baseUrl = 'http://127.0.0.1:3000'] = process.argv.slice(2);
+              const { STAKELENS_DEVNET_BUYER_KEYPAIR_FILE: keyFile, STAKELENS_DEVNET_PAY_TO: payTo, STAKELENS_RECEIPT_PUBLIC_KEY_FILE: publicKeyFile } = process.env;
+              if (!mint || !position || !keyFile || !payTo || !publicKeyFile) {
+                  throw new Error('Supply mint, USD position, and configured devnet buyer, payee and receipt public key');
+              }
+              const positionUsd = parsePositionUsd(position);
+              const publicKey = createPublicKey(readFileSync(publicKeyFile));
+              if (publicKey.asymmetricKeyType !== 'ed25519')
+                  throw new Error('Receipt public key must be Ed25519');
+              const signer = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(keyFile, 'utf8'))));
+              const url = new URL('/assessment', baseUrl);
+              url.searchParams.set('mint', mint);
+              url.searchParams.set('positionUsd', String(positionUsd));
+              const client = new x402Client().register(network, new ExactSvmScheme(signer));
+              const acceptsTerms = (version, requirement) => version === 2 && requirement.network === network && requirement.scheme === 'exact' &&
+                  requirement.asset === asset && requirement.amount === amount && requirement.payTo === payTo &&
+                  requirement.extra.memo === assessmentMemo(mint, positionUsd) &&
+                  typeof requirement.extra.feePayer === 'string' &&
+                  // Only the single-payee terms emitted by StakeLens may reach the signer.
+                  Object.keys(requirement.extra).every(key => key === 'memo' || key === 'feePayer');
+              client.registerPolicy((version, requirements) => requirements.filter(requirement => acceptsTerms(version, requirement)));
+              const retryFile = process.env.STAKELENS_PAYMENT_RETRY_FILE;
+              const options = { signal: AbortSignal.timeout(60_000) };
+              let response;
+              if (retryFile && existsSync(retryFile)) {
+                  const saved = JSON.parse(readFileSync(retryFile, 'utf8'));
+                  if (saved.url !== url.href || typeof saved.authorization !== 'string') {
+                      throw new Error('Retry file belongs to a different assessment');
+                  }
+                  const payment = decodePaymentSignatureHeader(saved.authorization);
+                  if (payment.resource?.url !== url.href || !payment.accepted || !acceptsTerms(payment.x402Version, payment.accepted)) {
+                      throw new Error('Saved payment authorization violates the single-payee policy');
+                  }
+                  response = await fetch(url, { ...options, headers: { 'PAYMENT-SIGNATURE': saved.authorization } });
+              }
+              else {
+                  const rememberAuthorization = async (input, init) => {
+                      const request = new Request(input, init);
+                      const authorization = request.headers.get('PAYMENT-SIGNATURE');
+                      if (retryFile && authorization) {
+                          writeFileSync(retryFile, JSON.stringify({ url: url.href, authorization }), { mode: 0o600, flag: 'wx', flush: true });
+                      }
+                      return fetch(request);
+                  };
+                  response = await wrapFetchWithPayment(rememberAuthorization, client)(url, options);
+              }
+              if (!response.ok)
+                  throw new Error(`Paid assessment failed (HTTP ${response.status})`);
+              const header = response.headers.get('PAYMENT-RESPONSE');
+              if (!header)
+                  throw new Error('Missing facilitator settlement receipt');
+              const settlement = decodePaymentResponseHeader(header);
+              const { report, paymentReceipt } = await response.json();
+              const payload = paymentReceipt?.payload;
+              const expected = {
+                  version: 'stakelens-payment-v1', network, asset, amount, payTo, payer: signer.address,
+                  transaction: settlement.transaction, mint, positionUsd, reportDigest: digestReport(report),
+              };
+              if (!settlement.success || settlement.network !== network || !settlement.transaction ||
+                  canonicalize(payload) !== canonicalize(expected) ||
+                  typeof paymentReceipt.signature !== 'string' ||
+                  !verify(null, Buffer.from(canonicalize(expected)), publicKey, Buffer.from(paymentReceipt.signature, 'base64'))) {
+                  throw new Error('Signed payment receipt verification failed');
+              }
+              const rpc = createSolanaRpc(process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com');
+              const signature = settlement.transaction;
+              const { value: [status] } = await rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }).send();
+              if (status?.err)
+                  throw new Error(`Devnet settlement failed: ${signature}`);
+              if (!status || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
+                  throw new Error(`Receipt signature is valid, but devnet settlement is unconfirmed: ${signature}`);
+              }
+              console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
+              console.log(`Signed receipt verified. Devnet transaction: ${signature}`);
+          }
+          main().catch((error) => {
+              console.error(error instanceof Error ? error.message : String(error));
+              process.exitCode = 1;
+          });
+          FILE_6
+          cat > dist/src/paid-store.js <<'FILE_7'
+          import { DatabaseSync } from 'node:sqlite';
+          export function openPaidStore(path) {
+              const db = new DatabaseSync(path);
+              db.exec(`
+              PRAGMA busy_timeout = 5000;
+              PRAGMA synchronous = FULL;
+              CREATE TABLE IF NOT EXISTS paid_assessments (
+                payment_key TEXT PRIMARY KEY,
+                assessment_key TEXT NOT NULL,
+                authorization TEXT NOT NULL,
+                report TEXT NOT NULL,
+                body TEXT,
+                response_header TEXT
+              );
+            `);
+              const find = db.prepare('SELECT assessment_key, authorization, body, response_header FROM paid_assessments WHERE payment_key = ?');
+              const insert = db.prepare('INSERT OR IGNORE INTO paid_assessments (payment_key, assessment_key, report, authorization) VALUES (?, ?, ?, ?)');
+              const complete = db.prepare('UPDATE paid_assessments SET body = ?, response_header = ? WHERE payment_key = ? AND body IS NULL');
+              return {
+                  find(key) {
+                      const row = find.get(key);
+                      if (!row)
+                          return undefined;
+                      return {
+                          assessmentKey: String(row.assessment_key),
+                          authorization: String(row.authorization),
+                          completed: typeof row.body === 'string' && typeof row.response_header === 'string'
+                              ? { body: row.body, responseHeader: row.response_header } : undefined,
+                      };
+                  },
+                  reserve(key, assessmentKey, report, authorization) {
+                      return insert.run(key, assessmentKey, report, authorization).changes === 1;
+                  },
+                  complete(key, result) {
+                      if (complete.run(result.body, result.responseHeader, key).changes !== 1) {
+                          throw new Error('Paid assessment reservation is missing');
+                      }
+                  },
+                  close() {
+                      db.close();
+                  },
+              };
+          }
+          FILE_7
+          cat > dist/src/payment.js <<'FILE_8'
+          import { createHash, sign } from 'node:crypto';
+          import { getTransactionDecoder } from '@solana/kit';
+          import canonicalize from 'canonicalize';
+          import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from '@x402/core/http';
+          import { HTTPFacilitatorClient } from '@x402/core/server';
+          export const network = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+          export const asset = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+          export const amount = '10000';
+          const facilitatorUrl = 'https://x402.org/facilitator';
+          export function assessmentMemo(mint, positionUsd) {
+              return createHash('sha256').update(JSON.stringify(['stakelens-v1', mint, positionUsd])).digest().subarray(0, 16).toString('base64url');
+          }
+          export async function createDevnetPayment(payTo, signingKey, origin, store) {
+              const facilitator = new HTTPFacilitatorClient({ url: facilitatorUrl, timeoutMs: 15_000 });
+              const supported = await facilitator.getSupported();
+              const feePayer = supported.kinds.find(kind => kind.x402Version === 2 && kind.scheme === 'exact' && kind.network === network)?.extra?.feePayer;
+              if (typeof feePayer !== 'string')
+                  throw new Error('Facilitator does not support exact x402 v2 on Solana devnet');
+              const active = new Map();
+              return async function settle(request, response, mint, positionUsd, assessRequest) {
+                  const memo = assessmentMemo(mint, positionUsd);
+                  const url = new URL('/assessment', origin);
+                  url.searchParams.set('mint', mint);
+                  url.searchParams.set('positionUsd', String(positionUsd));
+                  const resource = { url: url.href, description: 'StakeLens exit assessment', mimeType: 'application/json' };
+                  const requirements = {
+                      scheme: 'exact', network, asset, amount, payTo, maxTimeoutSeconds: 60, extra: { feePayer, memo },
+                  };
+                  function reject(error) {
+                      response.setHeader('PAYMENT-REQUIRED', encodePaymentRequiredHeader({
+                          x402Version: 2, resource, accepts: [requirements], error,
+                      }));
+                      response.writeHead(402).end(JSON.stringify({ error }));
+                      return null;
+                  }
+                  const header = request.headers['payment-signature'];
+                  if (typeof header !== 'string')
+                      return reject('Payment required');
+                  let payment;
+                  try {
+                      payment = decodePaymentSignatureHeader(header);
+                  }
+                  catch {
+                      return reject('Invalid payment header');
+                  }
+                  if (payment?.x402Version !== 2 || payment.resource?.url !== resource.url ||
+                      !payment.accepted) {
+                      return reject('Payment does not match this assessment');
+                  }
+                  const transaction = payment.payload?.transaction;
+                  if (typeof transaction !== 'string' || transaction.length > 4096 ||
+                      !/^[A-Za-z0-9+/]+={0,2}$/.test(transaction))
+                      return reject('Invalid Solana transaction');
+                  let paymentKey;
+                  try {
+                      const wire = Buffer.from(transaction, 'base64');
+                      const decoded = getTransactionDecoder().decode(wire);
+                      paymentKey = createHash('sha256').update(Uint8Array.from(decoded.messageBytes)).digest('hex');
+                  }
+                  catch {
+                      return reject('Invalid Solana transaction');
+                  }
+                  function conflict(error) {
+                      response.writeHead(409).end(JSON.stringify({ error }));
+                  }
+                  function replay() {
+                      const saved = store.find(paymentKey);
+                      if (!saved)
+                          return false;
+                      if (saved.assessmentKey !== memo) {
+                          conflict('Payment is already bound to a different assessment');
+                      }
+                      else if (!saved.completed) {
+                          conflict('Payment outcome is pending reconciliation. Retry with the same payment authorization');
+                      }
+                      else {
+                          response.setHeader('PAYMENT-RESPONSE', saved.completed.responseHeader);
+                          response.writeHead(200).end(saved.completed.body);
+                      }
+                      return true;
+                  }
+                  while (active.has(paymentKey))
+                      await active.get(paymentKey);
+                  // Authenticate replays below before revealing a stored result.
+                  if (store.find(paymentKey)) {
+                      if (!matchesAuthorization(paymentKey, transaction))
+                          return reject('Payment authorization does not match');
+                      replay();
+                      return;
+                  }
+                  if (canonicalize(payment.accepted) !== canonicalize(requirements)) {
+                      return reject('Payment does not match this assessment');
+                  }
+                  let finished;
+                  active.set(paymentKey, new Promise(resolve => { finished = resolve; }));
+                  try {
+                      const verified = await facilitator.verify(payment, requirements);
+                      if (!verified.isValid)
+                          return reject('Payment verification failed');
+                      const result = await assessRequest();
+                      const authorization = authorizationDigest(transaction);
+                      const reserved = store.reserve(paymentKey, memo, JSON.stringify(result), authorization);
+                      if (!reserved) {
+                          if (!matchesAuthorization(paymentKey, transaction))
+                              return reject('Payment authorization does not match');
+                          replay();
+                          return;
+                      }
+                      const settled = await facilitator.settle(payment, requirements);
+                      if (!settled.success || settled.network !== network || !settled.transaction ||
+                          !settled.payer || settled.payer !== verified.payer ||
+                          (settled.amount !== undefined && settled.amount !== amount)) {
+                          conflict('Payment outcome is pending reconciliation. Retry with the same payment authorization');
+                          return;
+                      }
+                      const payload = {
+                          version: 'stakelens-payment-v1', network, asset, amount, payTo,
+                          payer: settled.payer, transaction: settled.transaction, mint, positionUsd, reportDigest: result.receipt.digest,
+                      };
+                      const signature = sign(null, Buffer.from(canonicalize(payload)), signingKey).toString('base64');
+                      store.complete(paymentKey, {
+                          body: JSON.stringify({ ...result, paymentReceipt: { payload, signature } }),
+                          responseHeader: encodePaymentResponseHeader(settled),
+                      });
+                      replay();
+                  }
+                  finally {
+                      active.delete(paymentKey);
+                      finished();
+                  }
+              };
+              function authorizationDigest(transaction) {
+                  return createHash('sha256').update(Buffer.from(transaction, 'base64')).digest('hex');
+              }
+              function matchesAuthorization(key, transaction) {
+                  return store.find(key)?.authorization === authorizationDigest(transaction);
+              }
+          }
+          FILE_8
+          cat > dist/src/providers.js <<'FILE_9'
+          export {};
+          FILE_9
+          cat > dist/src/server.js <<'FILE_10'
+          import { createPrivateKey } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { openPaidStore } from './paid-store.js';
+          import { createApiServer } from './api.js';
+          import { isSolanaMint } from './assessment.js';
+          import { createDevnetPayment } from './payment.js';
+          import { coinGeckoProvider, raydiumProvider } from './live-providers.js';
+          const port = Number(process.env.PORT ?? 3000);
+          if (!Number.isInteger(port) || port < 1 || port > 65535)
+              throw new Error('PORT must be an integer from 1 to 65535');
+          const { STAKELENS_DEVNET_PAY_TO: payTo, STAKELENS_RECEIPT_PRIVATE_KEY_FILE: keyFile } = process.env;
+          let payment;
+          if (payTo !== undefined || keyFile !== undefined) {
+              if (!payTo || !isSolanaMint(payTo) || !keyFile) {
+                  throw new Error('Set a devnet payee and an Ed25519 private key file to enable x402');
+              }
+              const key = createPrivateKey(readFileSync(keyFile));
+              if (key.asymmetricKeyType !== 'ed25519')
+                  throw new Error('Receipt key must be Ed25519');
+              const store = openPaidStore(process.env.STAKELENS_PAID_DB ?? 'stakelens-paid.sqlite');
+              payment = await createDevnetPayment(payTo, key, `http://127.0.0.1:${port}`, store);
+          }
+          const mode = process.env.STAKELENS_DATA_MODE ?? 'fixture';
+          if (mode !== 'fixture' && mode !== 'live')
+              throw new Error('STAKELENS_DATA_MODE must be fixture or live');
+          const coinGeckoKey = process.env.COINGECKO_API_KEY?.trim();
+          if (mode === 'live' && !coinGeckoKey)
+              throw new Error('COINGECKO_API_KEY is required in live mode');
+          const providers = mode === 'live' ? { market: coinGeckoProvider(coinGeckoKey), quote: raydiumProvider() } : undefined;
+          createApiServer(payment, providers).listen(port, '127.0.0.1', () => {
+              console.log(`StakeLens listening on http://127.0.0.1:${port}`);
+          });
+          FILE_10
+          npm install --omit=dev --no-audit --no-fund
+          : "${COINGECKO_API_KEY:?CoinGecko secret missing}"
+          node dist/src/server.js &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..15}; do
+            if curl --silent --output /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { digestReport } from './dist/src/assessment.js';
+          const mint = 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn';
+          let previousInput = 0n;
+          for (const size of [1000, 10000]) {
+            const res = await fetch('http://127.0.0.1:3000/assessment?mint=' + mint + '&positionUsd=' + size);
+            const { report, receipt, error } = await res.json();
+            assert.equal(res.status, 200, error);
+            assert.equal(report.positionUsd, size);
+            assert.ok(report.market.source.startsWith('CoinGecko'));
+            assert.ok(report.market.endpoints.every(endpoint => endpoint.startsWith('https://pro-api.coingecko.com/')));
+            assert.ok(report.market.pool.address);
+            assert.ok(report.quote.source.startsWith('Raydium'));
+            const input = BigInt(report.quote.inputs.inputAmountAtomic);
+            assert.equal(input, BigInt(Math.floor(size / report.market.asset.priceUsd * 1e9)));
+            assert.ok(input > previousInput);
+            previousInput = input;
+            assert.equal(receipt.digest, digestReport(report));
+            console.log(JSON.stringify({size, price: report.market.asset.priceUsd, input: input.toString(), proceeds: report.estimatedProceedsUsd, receiptVerified: true}));
+          }
+          JS
