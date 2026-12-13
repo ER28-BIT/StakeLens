@@ -1,5 +1,8 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { evaluateExit, parseMaxExitBps } from './exit-policy.js';
+import { verifyReceipt } from './receipt-verification.js';
 import canonicalize from 'canonicalize';
 import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
@@ -10,10 +13,15 @@ import { digestReport, parsePositionUsd } from './assessment.js';
 import { amount, asset, assessmentMemo, network } from './payment.js';
 
 async function main() {
-  const [mint, position, baseUrl = 'http://127.0.0.1:3000'] = process.argv.slice(2);
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { 'max-exit-bps': { type: 'string' } },
+  });
+  const [mint, position, baseUrl = 'http://127.0.0.1:3000'] = positionals;
+  const maxExitBps = values['max-exit-bps'] === undefined ? undefined : parseMaxExitBps(values['max-exit-bps']);
   const { STAKELENS_DEVNET_BUYER_KEYPAIR_FILE: keyFile, STAKELENS_DEVNET_PAY_TO: payTo,
     STAKELENS_RECEIPT_PUBLIC_KEY_FILE: publicKeyFile } = process.env;
-  if (!mint || !position || !keyFile || !payTo || !publicKeyFile) {
+  if (positionals.length > 3 || !mint || !position || !keyFile || !payTo || !publicKeyFile) {
     throw new Error('Supply mint, USD position, and configured devnet buyer, payee and receipt public key');
   }
   const positionUsd = parsePositionUsd(position);
@@ -73,14 +81,29 @@ async function main() {
     throw new Error('Signed payment receipt verification failed');
   }
 
-  const rpc = createSolanaRpc(process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com');
-  const signature = settlement.transaction as Parameters<typeof rpc.getSignatureStatuses>[0][number];
-  const { value: [status] } = await rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }).send();
-  if (status?.err) throw new Error(`Devnet settlement failed: ${signature}`);
-  if (!status || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
-    throw new Error(`Receipt signature is valid, but devnet settlement is unconfirmed: ${signature}`);
+  const signature = settlement.transaction;
+  if (maxExitBps !== undefined) {
+    await verifyReceipt({ report, paymentReceipt }, publicKey);
+    const decision = evaluateExit(positionUsd, report.estimatedProceedsUsd, maxExitBps);
+    console.log(JSON.stringify({
+      decision: {
+        ...decision, maxExitBps, positionUsd, estimatedProceedsUsd: report.estimatedProceedsUsd,
+        marketPriceUsd: report.market?.asset?.priceUsd, marketSource: report.market?.source,
+        quoteSource: report.quote?.source,
+        receiptUrl: `https://explorer.solana.com/tx/${signature}?cluster=devnet`,
+      },
+      report, paymentReceipt,
+    }, null, 2));
+  } else {
+    const rpc = createSolanaRpc(process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com');
+    const transaction = signature as Parameters<typeof rpc.getSignatureStatuses>[0][number];
+    const { value: [status] } = await rpc.getSignatureStatuses([transaction], { searchTransactionHistory: true }).send();
+    if (status?.err) throw new Error(`Devnet settlement failed: ${signature}`);
+    if (!status || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
+      throw new Error(`Receipt signature is valid, but devnet settlement is unconfirmed: ${signature}`);
+    }
+    console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
   }
-  console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
   console.log(`Signed receipt verified. Devnet transaction: ${signature}`);
 }
 

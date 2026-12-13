@@ -1,0 +1,73 @@
+{
+  "decision": {
+    "outcome": "hold_for_review",
+    "estimatedExitCostBps": 31.882069999999658,
+    "maxExitBps": 20,
+    "positionUsd": 10000,
+    "estimatedProceedsUsd": 9968.11793,
+    "marketPriceUsd": 76.18517733829128,
+    "marketSource": "CoinGecko GeckoTerminal Public API (market context)",
+    "quoteSource": "Raydium Trade API (Solana mainnet ExactIn quote)",
+    "receiptUrl": "https://explorer.solana.com/tx/2hon6v7LJGAJEYqjJwwP3tMZgqqFc5HRoP3MbW4Y6DW9sbuvNsDkAQ4XujAfrX4JEhQXpRMzEx3PJd9moW5Q6k5T?cluster=devnet"
+  },
+  "report": {
+    "tokenMint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+    "positionUsd": 10000,
+    "quoteTimestamp": "2026-12-13T21:35:14.622Z",
+    "estimatedProceedsUsd": 9968.11793,
+    "estimatedExitCostUsd": 31.882069999999658,
+    "estimatedExitCostBps": 31.882069999999658,
+    "market": {
+      "asset": {
+        "mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+        "symbol": "JitoSOL",
+        "priceUsd": 76.18517733829128
+      },
+      "pool": {
+        "name": "JitoSOL / SOL",
+        "pair": "JitoSOL / SOL",
+        "address": "Hp53XEtt4S8SvPCXarsLSdGfZBuUr5mMmZmX2DRNXQKp"
+      },
+      "source": "CoinGecko GeckoTerminal Public API (market context)",
+      "observedAt": "2026-12-13T21:35:11.915Z",
+      "endpoints": [
+        "https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price/J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+        "https://api.geckoterminal.com/api/v2/networks/solana/tokens/J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn/pools"
+      ]
+    },
+    "quote": {
+      "source": "Raydium Trade API (Solana mainnet ExactIn quote)",
+      "inputs": {
+        "positionUsd": 10000,
+        "inputMint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+        "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "inputAmountAtomic": "131259128735",
+        "outputAmountAtomic": "9968117930",
+        "minimumOutputAtomic": "9918277340",
+        "slippageBps": 50,
+        "feesIncluded": true,
+        "networkFeesIncluded": false,
+        "routePoolAddresses": [
+          "2uoKbPEidR7KAMYtY4x7xdkHXWqYib5k4CutJauSL3Mc",
+          "3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv"
+        ],
+        "quoteId": "023b2a4a-df55-46ce-8d58-50b45b60e200"
+      }
+    }
+  },
+  "paymentReceipt": {
+    "payload": {
+      "version": "stakelens-payment-v1",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "amount": "10000",
+      "payTo": "5dCJgsJvCLfrvSaWGiuG3ZmYHt1mYi1HVnssA91AKyVx",
+      "payer": "GZwmkKEeMpBa1MkcNeYh51RBVBVLXYdoNhjVBzP8g5FF",
+      "transaction": "2hon6v7LJGAJEYqjJwwP3tMZgqqFc5HRoP3MbW4Y6DW9sbuvNsDkAQ4XujAfrX4JEhQXpRMzEx3PJd9moW5Q6k5T",
+      "mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+      "positionUsd": 10000,
+      "reportDigest": "2d469c99d593ab1d6c394ff94ed08b3dafbcbcab0e2bd0e6ff9536999dd726d8"
+    },
+    "signature": "RQxlys40RuBzYdQwu+UochlBskvLejknpJVE8R9bC8Sl+hyDEf2VCX9Fm6vw8RttAxkIXXjpLozxihjFz0KPDQ=="
+  }
+}
