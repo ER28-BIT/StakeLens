@@ -2,7 +2,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { evaluateExit, parseMaxExitBps } from './exit-policy.js';
-import { verifyReceipt } from './receipt-verification.js';
+import { devnetRpcUrl, verifyReceipt } from './receipt-verification.js';
 import canonicalize from 'canonicalize';
 import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
@@ -95,7 +95,7 @@ async function main() {
       report, paymentReceipt,
     }, null, 2));
   } else {
-    const rpc = createSolanaRpc(process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com');
+    const rpc = createSolanaRpc(devnetRpcUrl);
     const transaction = signature as Parameters<typeof rpc.getSignatureStatuses>[0][number];
     const { value: [status] } = await rpc.getSignatureStatuses([transaction], { searchTransactionHistory: true }).send();
     if (status?.err) throw new Error(`Devnet settlement failed: ${signature}`);

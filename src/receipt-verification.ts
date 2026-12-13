@@ -5,7 +5,7 @@ import { amount, asset, assessmentMemo, network } from './payment.js';
 
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
-const DEVNET = 'https://api.devnet.solana.com';
+export const devnetRpcUrl = process.env.STAKELENS_DEVNET_RPC ?? 'https://api.devnet.solana.com';
 
 type TokenBalance = {
   accountIndex: number;
@@ -69,7 +69,7 @@ export async function verifyReceipt(bundle: unknown, publicKey: KeyObject) {
     throw new Error('Report does not match the signed receipt');
   }
 
-  const response = await fetch(DEVNET, {
+  const response = await fetch(devnetRpcUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
