@@ -1,0 +1,62 @@
+{
+  "report": {
+    "tokenMint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+    "positionUsd": 10000,
+    "quoteTimestamp": "2026-12-13T17:43:50.290Z",
+    "estimatedProceedsUsd": 9981.019091,
+    "estimatedExitCostUsd": 18.980908999999883,
+    "estimatedExitCostBps": 18.980908999999883,
+    "market": {
+      "asset": {
+        "mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+        "symbol": "JitoSOL",
+        "priceUsd": 75.78517803272753
+      },
+      "pool": {
+        "name": "JitoSOL / SOL",
+        "pair": "JitoSOL / SOL",
+        "address": "Hp53XEtt4S8SvPCXarsLSdGfZBuUr5mMmZmX2DRNXQKp"
+      },
+      "source": "CoinGecko GeckoTerminal Public API (market context)",
+      "observedAt": "2026-12-13T17:43:46.330Z",
+      "endpoints": [
+        "https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price/J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+        "https://api.geckoterminal.com/api/v2/networks/solana/tokens/J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn/pools"
+      ]
+    },
+    "quote": {
+      "source": "Raydium Trade API (Solana mainnet ExactIn quote)",
+      "inputs": {
+        "positionUsd": 10000,
+        "inputMint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+        "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "inputAmountAtomic": "131951923312",
+        "outputAmountAtomic": "9981019091",
+        "minimumOutputAtomic": "9931113995",
+        "slippageBps": 50,
+        "feesIncluded": true,
+        "networkFeesIncluded": false,
+        "routePoolAddresses": [
+          "2uoKbPEidR7KAMYtY4x7xdkHXWqYib5k4CutJauSL3Mc",
+          "3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv"
+        ],
+        "quoteId": "e0ae9c27-a679-4e03-bec4-31f105c74676"
+      }
+    }
+  },
+  "paymentReceipt": {
+    "payload": {
+      "version": "stakelens-payment-v1",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "amount": "10000",
+      "payTo": "5dCJgsJvCLfrvSaWGiuG3ZmYHt1mYi1HVnssA91AKyVx",
+      "payer": "GZwmkKEeMpBa1MkcNeYh51RBVBVLXYdoNhjVBzP8g5FF",
+      "transaction": "4UJhQghnaCm6nrgJFTzoh5CSP3eZaH6gqW9EAfivdsyALL2nBGw6ifQC617svgjNJNWoRwYTnDpz4UCdEFVLZDL",
+      "mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+      "positionUsd": 10000,
+      "reportDigest": "2d0ae8f89de73224ceae22e2751272dfb22ba8f3984eedab6ebac8efe56d79a8"
+    },
+    "signature": "NeUwAFcexYT+GUtLRh/x22d7HP8f+qQ/actSjQp3G6BLhZKHCFbMHCUMKB9lIKeYKVjBQ9xPGde43T/UWCzhAg=="
+  }
+}

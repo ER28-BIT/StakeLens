@@ -7,10 +7,11 @@ export interface Asset {
 export interface Pool {
   name: string;
   pair: string;
+  address?: string;
 }
 
 export interface AssetPoolProvider {
-  findAssetAndPool(mint: string): Promise<{ asset: Asset; pool: Pool; source: string } | null>;
+  findAssetAndPool(mint: string): Promise<{ asset: Asset; pool: Pool; source: string; observedAt?: string; endpoints?: string[] } | null>;
 }
 
 export interface ExecutionQuote {
@@ -19,7 +20,16 @@ export interface ExecutionQuote {
   source: string;
   inputs: {
     positionUsd: number;
-    proceedsPerUsd: number;
+    proceedsPerUsd?: number;
+    inputMint?: string;
+    outputMint?: string;
+    inputAmountAtomic?: string;
+    outputAmountAtomic?: string;
+    minimumOutputAtomic?: string;
+    slippageBps?: number;
+    networkFeesIncluded?: boolean;
+    routePoolAddresses?: string[];
+    quoteId?: string;
     feesIncluded: boolean;
   };
 }
