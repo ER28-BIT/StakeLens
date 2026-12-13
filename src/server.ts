@@ -1,7 +1,23 @@
+import { createPrivateKey } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createApiServer } from './api.js';
+import { isSolanaMint } from './assessment.js';
+import { createDevnetPayment } from './payment.js';
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
-createApiServer().listen(port, '127.0.0.1', () => {
+
+const { STAKELENS_DEVNET_PAY_TO: payTo, STAKELENS_RECEIPT_PRIVATE_KEY_FILE: keyFile } = process.env;
+let payment;
+if (payTo !== undefined || keyFile !== undefined) {
+  if (!payTo || !isSolanaMint(payTo) || !keyFile) {
+    throw new Error('Set a devnet payee and an Ed25519 private key file to enable x402');
+  }
+  const key = createPrivateKey(readFileSync(keyFile));
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('Receipt key must be Ed25519');
+  payment = await createDevnetPayment(payTo, key, `http://127.0.0.1:${port}`);
+}
+
+createApiServer(payment).listen(port, '127.0.0.1', () => {
   console.log(`StakeLens listening on http://127.0.0.1:${port}`);
 });

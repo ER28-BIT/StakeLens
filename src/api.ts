@@ -2,9 +2,12 @@ import { createServer } from 'node:http';
 import { assess, InputError, parsePositionUsd } from './assessment.js';
 import { fixtureAssetPoolProvider, fixtureQuoteProvider } from './fixtures.js';
 
-export function createApiServer() {
+import type { createDevnetPayment } from './payment.js';
+
+export function createApiServer(payment?: Awaited<ReturnType<typeof createDevnetPayment>>) {
   return createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json; charset=utf-8');
+    response.setHeader('cache-control', 'no-store');
     const url = new URL(request.url ?? '/', 'http://localhost');
     if (request.method !== 'GET' || url.pathname !== '/assessment') {
       response.writeHead(404).end(JSON.stringify({ error: 'not found' }));
@@ -15,8 +18,14 @@ export function createApiServer() {
       const positions = url.searchParams.getAll('positionUsd');
       if (mints.length !== 1) throw new InputError('provide exactly one mint');
       if (positions.length !== 1) throw new InputError('provide exactly one positionUsd');
-      const result = await assess(mints[0], parsePositionUsd(positions[0]), fixtureAssetPoolProvider, fixtureQuoteProvider);
-      response.writeHead(200).end(JSON.stringify(result));
+      const positionUsd = parsePositionUsd(positions[0]);
+      const result = await assess(mints[0], positionUsd, fixtureAssetPoolProvider, fixtureQuoteProvider);
+      if (!payment) {
+        response.writeHead(200).end(JSON.stringify(result));
+        return;
+      }
+      const paymentReceipt = await payment(request, response, mints[0], positionUsd, result.receipt.digest);
+      if (paymentReceipt) response.writeHead(200).end(JSON.stringify({ ...result, paymentReceipt }));
     } catch (error) {
       const isInputError = error instanceof InputError;
       response.writeHead(isInputError ? 400 : 500).end(JSON.stringify({
