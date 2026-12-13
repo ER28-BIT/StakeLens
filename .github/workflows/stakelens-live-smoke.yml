@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/issue-5-live-providers
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
