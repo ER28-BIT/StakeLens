@@ -31,11 +31,15 @@ The response contains a `report` and a separate `receipt`. The receipt is the lo
 
 ## How CoinGecko API is used
 
-Data provided by [CoinGecko](https://www.coingecko.com/en/api). The report shows the live JitoSOL USD mark and a top pool from CoinGecko's
-Onchain API, with endpoint URLs and fetch time. The market pool is context.
-Raydium chooses the execution route independently. StakeLens divides the
-requested USD value by CoinGecko's mark, rounds down to JitoSOL atomic units,
-and requests an ExactIn mainnet JitoSOL-to-USDC quote from Raydium.
+Data provided by [CoinGecko](https://www.coingecko.com/en/api). The [live providers](src/live-providers.ts) use the following GET requests. CoinGecko paths are relative to `https://pro-api.coingecko.com/api/v3`. Replace `{mint}` with the JitoSOL mint.
+
+| Input | Provider and path | How StakeLens uses it |
+| --- | --- | --- |
+| USD price | CoinGecko `/onchain/simple/networks/solana/token_price/{mint}` | Divide the USD position by the price in `token_prices[mint]` and round down to whole atomic units of JitoSOL. |
+| Pool context | CoinGecko `/onchain/networks/solana/tokens/{mint}/pools` | Display the first pool’s name and address. Raydium selects its route independently. |
+| Estimated proceeds | Raydium `https://transaction-v1.raydium.io/compute/swap-base-in` | Request a Solana mainnet ExactIn quote for that amount of JitoSOL in USDC. |
+
+The buyer pays for research via x402 on Solana devnet. StakeLens signs the receipt linking the payment to the report. The buyer verifies the receipt before applying its exit-cost limit.
 
 Estimated proceeds use Raydium's expected output and assume USDC is worth
 USD 1. Pool fees are included in that output. Solana gas and priority fees are
@@ -158,12 +162,10 @@ without a second charge.
 ![Buyer agent flags a verified quote above its 20 bps limit](docs/demo/agent-decision.jpg)
 
 [Recorded decision and signed report bundle](docs/demo/decision-rehearsal.json).
-In the recorded run, the buyer used CoinGecko's public GeckoTerminal feed
-and Raydium to assess a $10,000 position. The estimated exit cost was
-31.88 bps against a 20 bps limit, so it returned `hold_for_review`. The
-separate Analyst check used the authenticated CoinGecko API. The receipt
-signs the report and payment terms. The buyer computes the decision from
-that verified report.
+> **Why the agent paused**  
+> CoinGecko’s public [GeckoTerminal](https://www.geckoterminal.com/) feed priced JitoSOL at $76.1852. For a $10,000 position, Raydium quoted $9,968.12 in estimated proceeds. The $31.88 shortfall exceeded the buyer’s $20 limit (20 bps), so the buyer returned `hold_for_review` after verifying the signed report. No swap was submitted.
+
+The recorded run used the public feed. The separate Analyst check exercised the authenticated CoinGecko paths above.
 
 ## Compare three exit sizes under one spending cap
 
