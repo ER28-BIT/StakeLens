@@ -2,9 +2,9 @@ import { createPublicKey, verify } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { evaluateExit, parseMaxExitBps } from './exit-policy.js';
-import { devnetRpcUrl, verifyReceipt } from './receipt-verification.js';
+import { verifyReceipt } from './receipt-verification.js';
 import canonicalize from 'canonicalize';
-import { createKeyPairSignerFromBytes, createSolanaRpc } from '@solana/kit';
+import { createKeyPairSignerFromBytes } from '@solana/kit';
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
 import type { PaymentRequirements } from '@x402/core/types';
 import { x402Client, wrapFetchWithPayment } from '@x402/fetch';
@@ -82,8 +82,8 @@ async function main() {
   }
 
   const signature = settlement.transaction;
+  await verifyReceipt({ report, paymentReceipt }, publicKey);
   if (maxExitBps !== undefined) {
-    await verifyReceipt({ report, paymentReceipt }, publicKey);
     const decision = evaluateExit(positionUsd, report.estimatedProceedsUsd, maxExitBps);
     console.log(JSON.stringify({
       decision: {
@@ -95,13 +95,6 @@ async function main() {
       report, paymentReceipt,
     }, null, 2));
   } else {
-    const rpc = createSolanaRpc(devnetRpcUrl);
-    const transaction = signature as Parameters<typeof rpc.getSignatureStatuses>[0][number];
-    const { value: [status] } = await rpc.getSignatureStatuses([transaction], { searchTransactionHistory: true }).send();
-    if (status?.err) throw new Error(`Devnet settlement failed: ${signature}`);
-    if (!status || !['confirmed', 'finalized'].includes(status.confirmationStatus ?? '')) {
-      throw new Error(`Receipt signature is valid, but devnet settlement is unconfirmed: ${signature}`);
-    }
     console.log(JSON.stringify({ report, paymentReceipt }, null, 2));
   }
   if (!values.json) console.log(`Signed receipt verified. Devnet transaction: ${signature}`);
