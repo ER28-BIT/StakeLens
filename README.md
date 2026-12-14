@@ -2,6 +2,8 @@
 
 StakeLens is a research API for estimating the proceeds from selling a USD-sized JitoSOL position. **Live mode uses CoinGecko Onchain API data for the JitoSOL USD price and top-pool context, and Raydium for a size-specific JitoSOL-to-USDC quote.** The report records the sources, fetch times, and expected proceeds. No swap is submitted.
 
+![StakeLens held a $10,000 JitoSOL exit for review because its estimated cost of $31.88 exceeded the $20 limit.](docs/demo/exit-decision.webp)
+
 ## Run with live data
 
 Requires Node.js 22.13.0 or later. Install and build the project:
@@ -192,3 +194,5 @@ Reuse the same private retry directory to recover the original three reports
 and receipts without paying again. Use a new directory for fresh quotes.
 If a request fails, the command stops without making a recommendation.
 The retry files are bearer credentials and should stay outside the checkout.
+
+![An agent can buy the evidence it needs, verify it, and stay inside the operator’s limits.](docs/demo/verified-research.webp)
