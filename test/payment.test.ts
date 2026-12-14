@@ -139,4 +139,38 @@ test('binds a verified settlement to the exact assessment and signs the report d
   }) } });
   assert.equal(reuse.status, 409);
   assert.equal(settlement.mock.callCount(), 1);
+
+  // Simulate losing the process after settlement succeeds but before SQLite saves the response.
+  const interruptedPath = join(directory, 'interrupted.sqlite');
+  const interruptedStore = openPaidStore(interruptedPath);
+  const interruptSave = t.mock.method(interruptedStore, 'complete', () => {
+    assert.equal(settlement.mock.callCount(), 2);
+    throw new Error('Simulated interruption before saving payment result');
+  });
+  const startPaymentServer = async (store: ReturnType<typeof openPaidStore>) => {
+    const server = createApiServer(await makePayment(store)).listen(0, '127.0.0.1');
+    t.after(() => server.close());
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = new URL(url);
+    endpoint.port = String(address.port);
+    endpoint.searchParams.set('positionUsd', '10000');
+    return endpoint;
+  };
+
+  const interrupted = await fetch(await startPaymentServer(interruptedStore), { headers });
+  assert.equal(interrupted.status, 500);
+  await interrupted.text();
+  assert.equal(interruptSave.mock.callCount(), 1);
+  interruptedStore.close();
+
+  const recoveredStore = openPaidStore(interruptedPath);
+  t.after(() => recoveredStore.close());
+  const pending = await fetch(await startPaymentServer(recoveredStore), { headers });
+  assert.equal(pending.status, 409);
+  assert.match(await pending.text(), /pending reconciliation/);
+  assert.equal(pending.headers.has('payment-response'), false);
+  assert.equal(settlement.mock.callCount(), 2);
+
 });

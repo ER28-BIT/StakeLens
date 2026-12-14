@@ -38,7 +38,6 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
     version: 'stakelens-payment-v1', network, asset, amount, payTo: JITOSOL_MINT,
     payer: signer.address, transaction, mint: JITOSOL_MINT, positionUsd, reportDigest: digestReport(report),
   };
-  const confirmed = { slot: 1, confirmations: 1, err: null, confirmationStatus: 'confirmed' };
   let scenario = 'valid';
   let rpcCalls = 0;
   let assessmentCalls = 0;
@@ -49,46 +48,37 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const rpc = JSON.parse(Buffer.concat(chunks).toString());
-      if (scenario === 'policy') {
-        assert.equal(rpc.method, 'getTransaction');
-        assert.equal(rpc.params[0], transaction);
-        const balance = (accountIndex: number, owner: string, units: string) =>
-          ({ accountIndex, owner, mint: asset, uiTokenAmount: { amount: units } });
-        response.end(JSON.stringify({
-          jsonrpc: '2.0', id: rpc.id, result: {
-            slot: 1,
-            meta: {
-              err: null,
-              preTokenBalances: [balance(1, signer.address, amount), balance(2, JITOSOL_MINT, '0')],
-              postTokenBalances: [balance(1, signer.address, '0'), balance(2, JITOSOL_MINT, amount)],
-            },
-            transaction: { signatures: [transaction], message: {
-              accountKeys: [
-                { pubkey: signer.address, signer: true },
-                { pubkey: 'buyer-token-account', signer: false },
-                { pubkey: 'seller-token-account', signer: false },
-              ],
-              instructions: [
-                { programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', parsed: assessmentMemo(JITOSOL_MINT, positionUsd) },
-                { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', parsed: {
-                  type: 'transferChecked', info: {
-                    authority: signer.address, mint: asset,
-                    source: 'buyer-token-account', destination: 'seller-token-account',
-                    tokenAmount: { amount, decimals: 6 },
-                  },
-                } },
-              ],
-            } },
+      assert.equal(rpc.method, 'getTransaction');
+      assert.equal(rpc.params[0], transaction);
+      const balance = (accountIndex: number, owner: string, units: string) =>
+        ({ accountIndex, owner, mint: asset, uiTokenAmount: { amount: units } });
+      response.end(JSON.stringify({
+        jsonrpc: '2.0', id: rpc.id, result: ['missing', 'unconfirmed'].includes(scenario) ? null : {
+          slot: 1,
+          meta: {
+            err: scenario === 'failed' ? 'AccountNotFound' : null,
+            preTokenBalances: [balance(1, signer.address, amount), balance(2, JITOSOL_MINT, '0')],
+            postTokenBalances: [balance(1, signer.address, '0'), balance(2, JITOSOL_MINT, amount)],
           },
-        }));
-        return;
-      }
-      assert.equal(rpc.method, 'getSignatureStatuses');
-      assert.deepEqual(rpc.params[0], [transaction]);
-      const status = scenario === 'missing' ? null : scenario === 'unconfirmed'
-        ? { ...confirmed, confirmationStatus: 'processed' } : scenario === 'failed'
-          ? { ...confirmed, err: 'AccountNotFound' } : confirmed;
-      response.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { context: { slot: 1 }, value: [status] } }));
+          transaction: { signatures: [transaction], message: {
+            accountKeys: [
+              { pubkey: signer.address, signer: true },
+              { pubkey: 'buyer-token-account', signer: false },
+              { pubkey: 'seller-token-account', signer: false },
+            ],
+            instructions: [
+              { programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', parsed: assessmentMemo(JITOSOL_MINT, positionUsd) },
+              { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', parsed: {
+                type: 'transferChecked', info: {
+                  authority: signer.address, mint: asset,
+                  source: 'buyer-token-account', destination: 'seller-token-account',
+                  tokenAmount: { amount: scenario === 'wrong-transfer' ? '1' : amount, decimals: 6 },
+                },
+              } },
+            ],
+          } },
+        },
+      }));
       return;
     }
 
@@ -148,9 +138,10 @@ test('paid CLI rejects out-of-policy terms and gates output on the signed report
     ['unknown-extra', /All payment requirements were filtered out/i, 0],
     ['altered', /Signed payment receipt verification failed/, 0],
     ['untrusted', /Signed payment receipt verification failed/, 0],
-    ['unconfirmed', /devnet settlement is unconfirmed/, 1],
-    ['missing', /devnet settlement is unconfirmed/, 1],
-    ['failed', /Devnet settlement failed/, 1],
+    ['unconfirmed', /transaction is unavailable, unconfirmed, or failed/, 1],
+    ['missing', /transaction is unavailable, unconfirmed, or failed/, 1],
+    ['wrong-transfer', /does not match the signed USDC payment/, 1],
+    ['failed', /transaction is unavailable, unconfirmed, or failed/, 1],
   ] as const) {
     scenario = name;
     rpcCalls = assessmentCalls = 0;

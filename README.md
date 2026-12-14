@@ -82,7 +82,8 @@ The payment transaction memo commits to the normalized mint and position. The
 Ed25519 receipt binds that assessment and its report digest to the settlement
 signature, payer, payee, network, asset, and amount. The client checks the
 receipt against the independently configured public key and checks that devnet
-reports the transaction confirmed or finalized. Paid mode uses SQLite for a durable payment ledger. Set
+reports a confirmed, successful transaction with the expected memo, buyer,
+and USDC transfer to the seller. Paid mode uses SQLite for a durable payment ledger. Set
 `STAKELENS_PAID_DB` to an absolute path on a persistent, private volume when
 deploying. The default is `stakelens-paid.sqlite` in the working directory.
 
@@ -93,13 +94,18 @@ report, signed receipt, and payment response after a dropped response or server
 restart. Use a different file for a new purchase. The retry file is a bearer
 credential and should stay outside the checkout.
 
-The server reserves each transaction message before settlement and commits the
-original response before sending it. If settlement may have started but its
-outcome was never recorded, the reservation is held for reconciliation and further
-attempts return HTTP 409. This avoids a second settlement attempt while the prior
-outcome is unknown. Automated reconciliation of those ambiguous outcomes is not
-included.
+The server reserves each transaction message before settlement and saves the
+completed response before sending it. If the server stops after settlement
+starts and before it saves that response, retrying with the original
+authorization returns HTTP 409 (pending reconciliation). The payment may
+already have settled on-chain. While the reservation is pending, the server
+makes no second settlement attempt for that authorization and returns no
+completed report or receipt.
 
+Keep the original retry file and contact the service operator to resolve the
+payment. The operator must check the on-chain outcome before treating the
+purchase as paid or unpaid. Creating a new retry file can authorize a separate
+payment. StakeLens currently requires manual reconciliation for this case.
 
 ## Long Tail hackathon build
 
