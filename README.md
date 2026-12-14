@@ -48,6 +48,8 @@ USD 1. Pool fees are included in that output. Solana gas and priority fees are
 excluded. The report separately exposes the minimum output at 50 bps slippage,
 the quote fetch time, and the route pool addresses. A negative estimated cost
 means the quote exceeds the CoinGecko mark for the requested position.
+[Watch the 91-second StakeLens demo](https://share.descript.com/view/pWFagjoYAj8)
+
 Exit cost equals the requested USD position minus estimated proceeds. Live-mode provider errors return HTTP 502 without falling back to fixture data.
 
 ## How Solana is used
