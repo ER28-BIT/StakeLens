@@ -1,4 +1,27 @@
-# Solana Longtail Radar — StakeLens
+# StakeLens — Exit liquidity, slippage and position sizing
+
+Use StakeLens before selling a token to estimate how position size affects exit liquidity. Research currently covers Solana assets. The payment network is independent of the asset being researched.
+
+## Hosted research for agents
+
+Connect a Streamable HTTP MCP client to [the hosted endpoint](https://stakelens-billing.onrender.com/mcp) or inspect the [OpenAPI document](https://stakelens-billing.onrender.com/openapi.json). Both tools return unpaid x402 terms. Your own client decides whether to authorize a purchase. Never submit wallet secrets or payment signatures to MCP.
+
+| Buyer question | MCP tool | Research purchase |
+| --- | --- | --- |
+| How much slippage might I face selling this position? | `estimate_exit_slippage` with a Solana mint and `positionUsd` | 0.02 USDC for unsigned top-pool analysis |
+| How much SOL does $1,000 represent? | `get_position_sizing_offer` | 0.05 USDC for reference sizing with a signed receipt |
+
+For example, probe a $40,000 JitoSOL position without payment.
+
+```sh
+curl -I 'https://stakelens-billing.onrender.com/research/v1/public/exit?mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn&positionUsd=40000'
+```
+
+Check the live HTTP 402 offer for current Solana or Base mainnet USDC terms. The slippage estimate uses a constant-product model. It excludes routing, network fees and execution guarantees. Prices can change. No trade is placed.
+
+## Original JitoSOL demo and devnet workflow
+
+The instructions below describe the demo in this repository. Its devnet payments are separate from the hosted offers above.
 
 StakeLens is a research API for estimating the proceeds from selling a USD-sized JitoSOL position. **Live mode uses CoinGecko Onchain API data for the JitoSOL USD price and top-pool context, and Raydium for a size-specific JitoSOL-to-USDC quote.** The report records the sources, fetch times, and expected proceeds. No swap is submitted.
 
