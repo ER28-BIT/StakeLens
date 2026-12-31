@@ -1,20 +1,30 @@
-# StakeLens — Exit liquidity, slippage and position sizing
+# StakeLens — Solana liquid staking intelligence for autonomous AI agents
 
-Use StakeLens before selling a token to estimate how position size affects exit liquidity. Research currently covers Solana assets. The payment network is independent of the asset being researched.
+**How much slippage could a $40,000 JitoSOL sale incur?** StakeLens estimates exit costs by position size so a wallet, treasury bot or rebalancing agent can flag a risky sale before requesting an executable quote. The same API covers other Solana tokens.
+
+**Pay per request with x402.** A live exit estimate costs 0.02 USDC on Base or Solana at the time of writing. Check the current offer before paying.
+
+[Try the free synthetic SOL report](https://stakelens-billing.onrender.com/research/v1/public/exit/sample) · [Inspect the JitoSOL offer without paying](https://stakelens-billing.onrender.com/research/v1/public/exit?mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn&positionUsd=40000) · [Discover resources](https://stakelens-billing.onrender.com/.well-known/x402.json)
+
+### Example agent workflow
+
+1. Read the free sample to test your parser. Its illustrative $2,500 SOL sale has `report.exit.estSlippagePct` of 0.4975, or 49.75 basis points.
+2. Request the offer for the actual mint and USD size. Only authorize a paid retry through an x402 client if the network, recipient and price match your policy.
+3. Check the report timestamp and confidence. For an example 50 basis point limit, flag estimates above 0.50% for review. Obtain a fresh executable quote before any trade.
 
 ## Hosted research for agents
 
-Connect a Streamable HTTP MCP client to [the hosted endpoint](https://stakelens-billing.onrender.com/mcp) or inspect the [OpenAPI document](https://stakelens-billing.onrender.com/openapi.json). Both tools return unpaid x402 terms. Your own client decides whether to authorize a purchase. Never submit wallet secrets or payment signatures to MCP.
+Connect a Streamable HTTP MCP client to [the hosted endpoint](https://stakelens-billing.onrender.com/mcp) or inspect the [OpenAPI document](https://stakelens-billing.onrender.com/openapi.json). The two tools below return unpaid x402 terms. Your own client decides whether to authorize a purchase. Never submit wallet secrets or payment signatures to MCP.
 
 | Buyer question | MCP tool | Research purchase |
 | --- | --- | --- |
-| How much slippage might I face selling this position? | `estimate_exit_slippage` with a Solana mint and `positionUsd` | 0.02 USDC for unsigned top-pool analysis |
+| How much slippage might I face selling this position? | `estimate_exit_slippage` with a Solana mint and `positionUsd` | 0.02 USDC for top-pool analysis |
 | How much SOL does $1,000 represent? | `get_position_sizing_offer` | 0.05 USDC for reference sizing with a signed receipt |
 
 For example, probe a $40,000 JitoSOL position without payment.
 
 ```sh
-curl -I 'https://stakelens-billing.onrender.com/research/v1/public/exit?mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn&positionUsd=40000'
+curl -i 'https://stakelens-billing.onrender.com/research/v1/public/exit?mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn&positionUsd=40000'
 ```
 
 Check the live HTTP 402 offer for current Solana or Base mainnet USDC terms. The slippage estimate uses a constant-product model. It excludes routing, network fees and execution guarantees. Prices can change. No trade is placed.
